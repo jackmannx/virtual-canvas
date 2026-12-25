@@ -24,5 +24,8 @@ Hand model, WASM and OCR language data are fetched from CDNs on first load (then
 ## Layout
 `src/gestures.ts` pinch/two-finger/palm/wave detection · `smoothing.ts` One-Euro filter · `dwell.ts` toolbar dwell timer · `canvas.ts` strokes in normalized coords · `ocr.ts` preprocessing + Tesseract · `tracker.ts` MediaPipe
 
+## Tuning
+`src/smoothing.ts` (`minCutoff` = steadiness when still, `beta` = responsiveness when moving fast), `PinchState.ENTER/EXIT` in `src/gestures.ts` (pinch sensitivity), `HAND_LOST_GRACE_MS` in `src/main.ts`.
+
 ## Known limits
 Gesture thresholds were validated with synthetic landmark tests, not tuned on a live webcam; expect to adjust `PinchState` / `WaveDetector` constants. OCR works best on printed-style capitals; cursive is poor. Shape snapping is not implemented.
