@@ -1,11 +1,32 @@
 import { startCamera } from "./camera";
 import { createTracker } from "./tracker";
 import { drawSkeleton } from "./skeleton";
+import { InkCanvas } from "./canvas";
+import { INDEX_TIP, isPinching } from "./gestures";
 
 const video = document.getElementById("video") as HTMLVideoElement;
 const overlay = document.getElementById("overlay") as HTMLCanvasElement;
+const inkEl = document.getElementById("ink") as HTMLCanvasElement;
 const status = document.getElementById("status")!;
 const octx = overlay.getContext("2d")!;
+const ink = new InkCanvas(inkEl);
+
+let showSkeleton = true;
+let mouseMode = false;
+
+addEventListener("keydown", (e) => {
+  const k = e.key.toLowerCase();
+  if (k === "z") ink.undo();
+  if (k === "c") ink.clear();
+  if (k === "d") showSkeleton = !showSkeleton;
+  if (k === "m") { mouseMode = !mouseMode; status.textContent = mouseMode ? "Mouse mode" : "Hand mode"; }
+});
+
+inkEl.addEventListener("pointerdown", (e) => { if (mouseMode) ink.begin(e.offsetX, e.offsetY); });
+inkEl.addEventListener("pointermove", (e) => { if (mouseMode && e.buttons) ink.extend(e.offsetX, e.offsetY); });
+addEventListener("pointerup", () => { if (mouseMode) ink.end(); });
+inkEl.style.pointerEvents = "auto";
+overlay.style.pointerEvents = "none";
 
 async function init() {
   await startCamera(video);
@@ -17,11 +38,16 @@ async function init() {
 
   const loop = () => {
     octx.clearRect(0, 0, overlay.width, overlay.height);
-    const hand = tracker.detect(video);
-    if (hand) drawSkeleton(octx, hand);
+    const hand = mouseMode ? null : tracker.detect(video);
+    if (hand) {
+      if (showSkeleton) drawSkeleton(octx, hand);
+      const tip = hand[INDEX_TIP];
+      const x = tip.x * inkEl.width, y = tip.y * inkEl.height;
+      if (isPinching(hand)) ink.extend(x, y); else ink.end();
+    } else ink.end();
     requestAnimationFrame(loop);
   };
   loop();
 }
 
-init();
+init().catch((e) => { status.textContent = "Error: " + e.message; console.error(e); });
