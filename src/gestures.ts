@@ -15,3 +15,16 @@ export const PINCH_THRESHOLD = 0.25;
 export function isPinching(h: Hand): boolean {
   return pinchRatio(h) < PINCH_THRESHOLD;
 }
+
+/** Stateful pinch with hysteresis: enter below 0.25, leave above 0.35. */
+export class PinchState {
+  static ENTER = 0.25;
+  static EXIT = 0.35;
+  active = false;
+  update(h: Hand): boolean {
+    const r = pinchRatio(h);
+    this.active = this.active ? r < PinchState.EXIT : r < PinchState.ENTER;
+    return this.active;
+  }
+  reset() { this.active = false; }
+}
