@@ -43,13 +43,36 @@ export function isOpenPalm(h: Hand): boolean {
     && extended(h, RING_TIP, 13) && extended(h, PINKY_TIP, 17);
 }
 
-/** Naive wave: wrist moved a lot horizontally recently. */
+/**
+ * Wave = wrist x reverses direction >= 3 times, each swing >= MIN_SWING, within
+ * WINDOW_MS. A single sweep (e.g. moving the hand to the toolbar) never fires.
+ * After firing, ignore input for COOLDOWN_MS.
+ */
 export class WaveDetector {
-  private xs: number[] = [];
-  update(h: Hand): boolean {
-    this.xs.push(h[WRIST].x);
-    if (this.xs.length > 15) this.xs.shift();
-    return Math.max(...this.xs) - Math.min(...this.xs) > 0.2;
+  static WINDOW_MS = 1200;
+  static MIN_SWING = 0.04;
+  static REVERSALS = 3;
+  static COOLDOWN_MS = 1500;
+  private samples: { x: number; t: number }[] = [];
+  private coolUntil = 0;
+
+  update(h: Hand, now: number): boolean {
+    if (now < this.coolUntil) return false;
+    this.samples.push({ x: h[WRIST].x, t: now });
+    while (this.samples.length && now - this.samples[0].t > WaveDetector.WINDOW_MS) this.samples.shift();
+
+    let reversals = 0, dir = 0, extremum = this.samples[0].x;
+    for (const { x } of this.samples) {
+      if (dir >= 0 && x - extremum < -WaveDetector.MIN_SWING) { if (dir !== 0) reversals++; dir = -1; extremum = x; }
+      else if (dir <= 0 && x - extremum > WaveDetector.MIN_SWING) { if (dir !== 0) reversals++; dir = 1; extremum = x; }
+      else if ((dir === 1 && x > extremum) || (dir === -1 && x < extremum)) extremum = x;
+    }
+    if (reversals >= WaveDetector.REVERSALS) {
+      this.coolUntil = now + WaveDetector.COOLDOWN_MS;
+      this.samples = [];
+      return true;
+    }
+    return false;
   }
-  reset() { this.xs = []; }
+  reset() { this.samples = []; }
 }

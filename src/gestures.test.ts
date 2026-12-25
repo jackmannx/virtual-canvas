@@ -29,3 +29,34 @@ describe("pinch hysteresis", () => {
     expect(st.update(makeHand({ pinchGap: 0.1 }))).toBe(false);
   });
 });
+
+import { WaveDetector } from "./gestures";
+
+function handAtX(x: number) {
+  const h = makeHand();
+  h[0] = { x, y: 0.8, z: 0 };
+  return h;
+}
+
+describe("wave", () => {
+  it("does not trigger on a single sweep across the screen", () => {
+    const w = new WaveDetector();
+    let fired = false;
+    for (let i = 0; i <= 15; i++) fired ||= w.update(handAtX(0.2 + i * 0.04), i * 33);
+    expect(fired).toBe(false);
+  });
+  it("triggers on a real back-and-forth wave", () => {
+    const w = new WaveDetector();
+    let fired = false;
+    const xs = [0.4, 0.5, 0.6, 0.5, 0.4, 0.5, 0.6, 0.5, 0.4, 0.5, 0.6];
+    xs.forEach((x, i) => { fired ||= w.update(handAtX(x), i * 60); });
+    expect(fired).toBe(true);
+  });
+  it("cools down after firing", () => {
+    const w = new WaveDetector();
+    const xs = [0.4, 0.5, 0.6, 0.5, 0.4, 0.5, 0.6, 0.5, 0.4, 0.5, 0.6];
+    let count = 0;
+    xs.concat(xs).forEach((x, i) => { if (w.update(handAtX(x), i * 60)) count++; });
+    expect(count).toBe(1);
+  });
+});

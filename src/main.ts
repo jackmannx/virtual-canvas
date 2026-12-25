@@ -64,7 +64,9 @@ async function init() {
         ink.end();
         toolbar.hover(stage.left + x * stage.width, stage.top + y * stage.height, performance.now());
       } else if (pinch.update(hand)) ink.extend(x, y); else ink.end();
-      if (isOpenPalm(hand) && wave.update(hand)) { ink.clear(); wave.reset(); status.textContent = "Cleared"; }
+      if (isOpenPalm(hand)) {
+        if (wave.update(hand, performance.now())) { ink.clear(); status.textContent = "Cleared"; }
+      } else wave.reset();
     } else { pinch.reset(); fx.reset(); fy.reset(); ink.end(); }
     requestAnimationFrame(loop);
   };
