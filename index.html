@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Air Canvas</title>
+  <link rel="stylesheet" href="/src/style.css" />
+</head>
+<body>
+  <div id="stage">
+    <video id="video" playsinline muted></video>
+    <canvas id="ink"></canvas>
+    <canvas id="overlay"></canvas>
+    <div id="toolbar"></div>
+    <div id="status">Starting…</div>
+  </div>
+  <aside id="result" hidden>
+    <header>Recognized text <button id="copy">Copy</button> <button id="close">×</button></header>
+    <pre id="result-text"></pre>
+  </aside>
+  <footer id="hints">
+    Pinch = draw · Two fingers = pick tool · Wave open palm = clear ·
+    <b>O</b> OCR · <b>Z</b> undo · <b>C</b> clear · <b>S</b> save · <b>D</b> skeleton · <b>M</b> mouse mode
+  </footer>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>
