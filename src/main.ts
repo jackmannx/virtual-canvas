@@ -34,6 +34,15 @@ addEventListener("keydown", (e) => {
     recognize(inkEl).then((t) => { showResult(t); status.textContent = "Done"; })
       .catch((err) => { status.textContent = "OCR failed: " + err.message; });
   }
+  if (k === "s") {
+    const out = document.createElement("canvas");
+    out.width = inkEl.width; out.height = inkEl.height;
+    const c = out.getContext("2d")!;
+    c.fillStyle = "#111"; c.fillRect(0, 0, out.width, out.height);
+    c.drawImage(inkEl, 0, 0);
+    const a = document.createElement("a");
+    a.download = "air-canvas.png"; a.href = out.toDataURL("image/png"); a.click();
+  }
   if (k === "d") showSkeleton = !showSkeleton;
   if (k === "m") { mouseMode = !mouseMode; status.textContent = mouseMode ? "Mouse mode" : "Hand mode"; }
 });
