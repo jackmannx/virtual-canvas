@@ -29,29 +29,38 @@ export function inkBounds(data: Uint8ClampedArray, w: number, h: number) {
  * on a transparent canvas, so: recolour every drawn pixel black, crop to the
  * ink, pad, and composite on white.
  */
+/** Scale so the drawing is ~160px tall: Tesseract is least accurate on huge or tiny glyphs. */
+export function ocrScale(inkHeight: number) {
+  return Math.min(3, Math.max(0.25, 160 / inkHeight));
+}
+
 export function prepareForOcr(src: HTMLCanvasElement, pad = 40): HTMLCanvasElement | null {
   const sctx = src.getContext("2d")!;
   const b = inkBounds(sctx.getImageData(0, 0, src.width, src.height).data, src.width, src.height);
   if (!b) return null;
 
+  const k = ocrScale(b.h);
+  const w = Math.round(b.w * k), h = Math.round(b.h * k);
+
   const out = document.createElement("canvas");
-  out.width = b.w + pad * 2;
-  out.height = b.h + pad * 2;
+  out.width = w + pad * 2;
+  out.height = h + pad * 2;
   const ctx = out.getContext("2d")!;
   ctx.fillStyle = "#fff";
   ctx.fillRect(0, 0, out.width, out.height);
 
   const ink = document.createElement("canvas");
-  ink.width = b.w;
-  ink.height = b.h;
+  ink.width = w;
+  ink.height = h;
   const ictx = ink.getContext("2d")!;
-  ictx.drawImage(src, b.x, b.y, b.w, b.h, 0, 0, b.w, b.h);
+  ictx.imageSmoothingQuality = "high";
+  ictx.drawImage(src, b.x, b.y, b.w, b.h, 0, 0, w, h);
   ictx.globalCompositeOperation = "source-in";
   ictx.fillStyle = "#000";
-  ictx.fillRect(0, 0, b.w, b.h);
+  ictx.fillRect(0, 0, w, h);
 
   // Thicken thin strokes slightly (cheap dilation) so glyph gaps don't split letters.
-  const r = Math.max(1, Math.round(Math.min(b.w, b.h) / 150));
+  const r = Math.max(1, Math.round(Math.min(w, h) / 150));
   for (let dx = -r; dx <= r; dx += r) for (let dy = -r; dy <= r; dy += r) ctx.drawImage(ink, pad + dx, pad + dy);
   return out;
 }
