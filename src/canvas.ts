@@ -1,3 +1,4 @@
+/** Stroke points are normalized 0..1 so they survive resizes and any devicePixelRatio. */
 export type Stroke = { color: string; width: number; erase: boolean; points: { x: number; y: number }[] };
 
 export class InkCanvas {
@@ -9,8 +10,18 @@ export class InkCanvas {
 
   constructor(public canvas: HTMLCanvasElement) {
     this.ctx = canvas.getContext("2d")!;
-    canvas.width = canvas.clientWidth;
-    canvas.height = canvas.clientHeight;
+    this.resize();
+    new ResizeObserver(() => this.resize()).observe(canvas);
+  }
+
+  /** Match the backing store to CSS size x devicePixelRatio, then replay strokes. */
+  resize() {
+    const dpr = window.devicePixelRatio || 1;
+    const w = Math.round(this.canvas.clientWidth * dpr), h = Math.round(this.canvas.clientHeight * dpr);
+    if (w === this.canvas.width && h === this.canvas.height) return;
+    this.canvas.width = w;
+    this.canvas.height = h;
+    this.redraw();
   }
 
   begin(x: number, y: number) {
@@ -30,9 +41,12 @@ export class InkCanvas {
 
   private segment(s: Stroke, a: { x: number; y: number }, b: { x: number; y: number }) {
     const c = this.ctx;
+    const W = this.canvas.width, H = this.canvas.height, dpr = window.devicePixelRatio || 1;
+    a = { x: a.x * W, y: a.y * H };
+    b = { x: b.x * W, y: b.y * H };
     c.globalCompositeOperation = s.erase ? "destination-out" : "source-over";
     c.strokeStyle = s.color;
-    c.lineWidth = s.width;
+    c.lineWidth = s.width * dpr;
     c.lineCap = "round";
     c.beginPath();
     c.moveTo(a.x, a.y);

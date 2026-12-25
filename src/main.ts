@@ -26,8 +26,8 @@ addEventListener("keydown", (e) => {
   if (k === "m") { mouseMode = !mouseMode; status.textContent = mouseMode ? "Mouse mode" : "Hand mode"; }
 });
 
-inkEl.addEventListener("pointerdown", (e) => { if (mouseMode) ink.begin(e.offsetX, e.offsetY); });
-inkEl.addEventListener("pointermove", (e) => { if (mouseMode && e.buttons) ink.extend(e.offsetX, e.offsetY); });
+inkEl.addEventListener("pointerdown", (e) => { if (mouseMode) ink.begin(e.offsetX / inkEl.clientWidth, e.offsetY / inkEl.clientHeight); });
+inkEl.addEventListener("pointermove", (e) => { if (mouseMode && e.buttons) ink.extend(e.offsetX / inkEl.clientWidth, e.offsetY / inkEl.clientHeight); });
 addEventListener("pointerup", () => { if (mouseMode) ink.end(); });
 inkEl.style.pointerEvents = "auto";
 overlay.style.pointerEvents = "none";
@@ -51,7 +51,7 @@ async function init() {
     const hand = mouseMode ? null : tracker.detect(video);
     if (hand) {
       if (showSkeleton) drawSkeleton(octx, hand);
-      const raw = toCanvas(hand[INDEX_TIP], inkEl.width, inkEl.height);
+      const raw = toCanvas(hand[INDEX_TIP], 1, 1);
       const t = performance.now() / 1000;
       const x = fx.filter(raw.x, t), y = fy.filter(raw.y, t);
       if (pinch.update(hand)) ink.extend(x, y); else ink.end();
