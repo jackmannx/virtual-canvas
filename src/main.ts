@@ -4,6 +4,8 @@ import { drawSkeleton } from "./skeleton";
 import { InkCanvas } from "./canvas";
 import { INDEX_TIP, PinchState, isTwoFingers, isOpenPalm, WaveDetector } from "./gestures";
 import { Toolbar } from "./toolbar";
+import { recognize } from "./ocr";
+import { showResult } from "./ui";
 import { toCanvas } from "./coords";
 import { OneEuro } from "./smoothing";
 
@@ -27,6 +29,11 @@ addEventListener("keydown", (e) => {
   const k = e.key.toLowerCase();
   if (k === "z") ink.undo();
   if (k === "c") ink.clear();
+  if (k === "o") {
+    status.textContent = "Reading…";
+    recognize(inkEl).then((t) => { showResult(t); status.textContent = "Done"; })
+      .catch((err) => { status.textContent = "OCR failed: " + err.message; });
+  }
   if (k === "d") showSkeleton = !showSkeleton;
   if (k === "m") { mouseMode = !mouseMode; status.textContent = mouseMode ? "Mouse mode" : "Hand mode"; }
 });
