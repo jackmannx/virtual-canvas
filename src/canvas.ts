@@ -1,4 +1,5 @@
 /** Stroke points are normalized 0..1 so they survive resizes and any devicePixelRatio. */
+type P = { x: number; y: number };
 export type Stroke = { color: string; width: number; erase: boolean; points: { x: number; y: number }[] };
 
 export class InkCanvas {
@@ -25,32 +26,52 @@ export class InkCanvas {
   }
 
   begin(x: number, y: number) {
-    this.current = { color: this.color, width: this.erase ? 40 : 6, erase: this.erase, points: [{ x, y }] };
+    this.current = { color: this.color, width: this.erase ? 40 : 8, erase: this.erase, points: [{ x, y }] };
     this.strokes.push(this.current);
   }
 
   extend(x: number, y: number) {
     if (!this.current) return this.begin(x, y);
     const pts = this.current.points;
-    const prev = pts[pts.length - 1];
     pts.push({ x, y });
-    this.segment(this.current, prev, { x, y });
+    this.drawTail(this.current, this.current.points.length);
   }
 
-  end() { this.current = null; }
+  end() {
+    if (this.current && this.current.points.length > 1) this.drawTail(this.current, this.current.points.length, true);
+    this.current = null;
+  }
 
-  private segment(s: Stroke, a: { x: number; y: number }, b: { x: number; y: number }) {
+  private mid(a: P, b: P): P { return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; }
+
+  /**
+   * Incrementally draw smooth curves: quadratic segments between successive
+   * midpoints with the sample as control point. Removes polyline corners that
+   * make handwriting look (and OCR) worse.
+   */
+  private drawTail(s: Stroke, n: number, final = false) {
+    const p = s.points;
+    if (n === 2) { this.path(s, [p[0], this.mid(p[0], p[1])]); return; }
+    if (n >= 3) {
+      const from = this.mid(p[n - 3], p[n - 2]), ctrl = p[n - 2], to = this.mid(p[n - 2], p[n - 1]);
+      this.path(s, [from, ctrl, to]);
+    }
+    if (final && n >= 2) this.path(s, [this.mid(p[n - 2], p[n - 1]), p[n - 1]]);
+  }
+
+  /** 2 points = line, 3 points = quadratic (normalized coords). */
+  private path(s: Stroke, q: P[]) {
     const c = this.ctx;
     const W = this.canvas.width, H = this.canvas.height, dpr = window.devicePixelRatio || 1;
-    a = { x: a.x * W, y: a.y * H };
-    b = { x: b.x * W, y: b.y * H };
     c.globalCompositeOperation = s.erase ? "destination-out" : "source-over";
     c.strokeStyle = s.color;
     c.lineWidth = s.width * dpr;
     c.lineCap = "round";
+    c.lineJoin = "round";
     c.beginPath();
-    c.moveTo(a.x, a.y);
-    c.lineTo(b.x, b.y);
+    c.moveTo(q[0].x * W, q[0].y * H);
+    if (q.length === 3) c.quadraticCurveTo(q[1].x * W, q[1].y * H, q[2].x * W, q[2].y * H);
+    else c.lineTo(q[1].x * W, q[1].y * H);
     c.stroke();
   }
 
@@ -67,7 +88,9 @@ export class InkCanvas {
   redraw() {
     this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
     for (const s of this.strokes) {
-      for (let i = 1; i < s.points.length; i++) this.segment(s, s.points[i - 1], s.points[i]);
+      for (let n = 2; n <= s.points.length; n++) {
+        this.drawTail(s, n, n === s.points.length && s !== this.current);
+      }
     }
   }
 }
