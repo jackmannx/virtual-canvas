@@ -29,7 +29,13 @@ inkEl.style.pointerEvents = "auto";
 overlay.style.pointerEvents = "none";
 
 async function init() {
-  await startCamera(video);
+  try {
+    await startCamera(video);
+  } catch (e) {
+    mouseMode = true;
+    status.textContent = "Camera unavailable (" + (e as Error).name + ") - mouse mode: drag to draw";
+    return;
+  }
   status.textContent = "Loading hand model…";
   const tracker = await createTracker();
   status.textContent = "Ready";
