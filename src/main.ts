@@ -4,6 +4,7 @@ import { drawSkeleton } from "./skeleton";
 import { InkCanvas } from "./canvas";
 import { INDEX_TIP, PinchState } from "./gestures";
 import { toCanvas } from "./coords";
+import { OneEuro } from "./smoothing";
 
 const video = document.getElementById("video") as HTMLVideoElement;
 const overlay = document.getElementById("overlay") as HTMLCanvasElement;
@@ -12,6 +13,7 @@ const status = document.getElementById("status")!;
 const octx = overlay.getContext("2d")!;
 const ink = new InkCanvas(inkEl);
 const pinch = new PinchState();
+const fx = new OneEuro(), fy = new OneEuro();
 
 let showSkeleton = true;
 let mouseMode = false;
@@ -49,9 +51,11 @@ async function init() {
     const hand = mouseMode ? null : tracker.detect(video);
     if (hand) {
       if (showSkeleton) drawSkeleton(octx, hand);
-      const { x, y } = toCanvas(hand[INDEX_TIP], inkEl.width, inkEl.height);
+      const raw = toCanvas(hand[INDEX_TIP], inkEl.width, inkEl.height);
+      const t = performance.now() / 1000;
+      const x = fx.filter(raw.x, t), y = fy.filter(raw.y, t);
       if (pinch.update(hand)) ink.extend(x, y); else ink.end();
-    } else { pinch.reset(); ink.end(); }
+    } else { pinch.reset(); fx.reset(); fy.reset(); ink.end(); }
     requestAnimationFrame(loop);
   };
   loop();
