@@ -28,3 +28,28 @@ export class PinchState {
   }
   reset() { this.active = false; }
 }
+
+const extended = (h: Hand, tip: number, mcp: number) => dist(h[WRIST], h[tip]) > dist(h[WRIST], h[mcp]) * 1.2;
+
+/** Index + middle up, ring + pinky curled. */
+export function isTwoFingers(h: Hand): boolean {
+  return extended(h, INDEX_TIP, INDEX_MCP) && extended(h, MIDDLE_TIP, MIDDLE_MCP)
+    && !extended(h, RING_TIP, 13) && !extended(h, PINKY_TIP, 17);
+}
+
+/** All four fingers extended. */
+export function isOpenPalm(h: Hand): boolean {
+  return extended(h, INDEX_TIP, INDEX_MCP) && extended(h, MIDDLE_TIP, MIDDLE_MCP)
+    && extended(h, RING_TIP, 13) && extended(h, PINKY_TIP, 17);
+}
+
+/** Naive wave: wrist moved a lot horizontally recently. */
+export class WaveDetector {
+  private xs: number[] = [];
+  update(h: Hand): boolean {
+    this.xs.push(h[WRIST].x);
+    if (this.xs.length > 15) this.xs.shift();
+    return Math.max(...this.xs) - Math.min(...this.xs) > 0.2;
+  }
+  reset() { this.xs = []; }
+}

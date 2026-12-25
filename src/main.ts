@@ -2,7 +2,8 @@ import { startCamera } from "./camera";
 import { createTracker } from "./tracker";
 import { drawSkeleton } from "./skeleton";
 import { InkCanvas } from "./canvas";
-import { INDEX_TIP, PinchState } from "./gestures";
+import { INDEX_TIP, PinchState, isTwoFingers, isOpenPalm, WaveDetector } from "./gestures";
+import { Toolbar } from "./toolbar";
 import { toCanvas } from "./coords";
 import { OneEuro } from "./smoothing";
 
@@ -13,6 +14,10 @@ const status = document.getElementById("status")!;
 const octx = overlay.getContext("2d")!;
 const ink = new InkCanvas(inkEl);
 const pinch = new PinchState();
+const wave = new WaveDetector();
+const toolbar = new Toolbar(document.getElementById("toolbar")!, (t) => {
+  if (t.erase) ink.erase = true; else { ink.erase = false; ink.color = t.color!; }
+});
 const fx = new OneEuro(), fy = new OneEuro();
 
 let showSkeleton = true;
@@ -54,7 +59,12 @@ async function init() {
       const raw = toCanvas(hand[INDEX_TIP], 1, 1);
       const t = performance.now() / 1000;
       const x = fx.filter(raw.x, t), y = fy.filter(raw.y, t);
-      if (pinch.update(hand)) ink.extend(x, y); else ink.end();
+      const stage = document.getElementById("stage")!.getBoundingClientRect();
+      if (isTwoFingers(hand)) {
+        ink.end();
+        toolbar.hover(stage.left + x * stage.width, stage.top + y * stage.height, performance.now());
+      } else if (pinch.update(hand)) ink.extend(x, y); else ink.end();
+      if (isOpenPalm(hand) && wave.update(hand)) { ink.clear(); wave.reset(); status.textContent = "Cleared"; }
     } else { pinch.reset(); fx.reset(); fy.reset(); ink.end(); }
     requestAnimationFrame(loop);
   };
