@@ -67,30 +67,44 @@ async function init() {
   overlay.width = video.videoWidth;
   overlay.height = video.videoHeight;
 
-  const loop = () => {
+  const HAND_LOST_GRACE_MS = 150; // bridge single dropped detections mid-stroke
+  let lastSeen = 0;
+
+  const onFrame = () => {
     octx.clearRect(0, 0, overlay.width, overlay.height);
+    const now = performance.now();
     const hand = mouseMode ? null : tracker.detect(video);
     if (hand) {
+      lastSeen = now;
       if (showSkeleton) drawSkeleton(octx, hand);
       // two-finger pointer uses the index tip; drawing uses the pinch midpoint
       const raw = toCanvas(isTwoFingers(hand) ? hand[INDEX_TIP] : brushPoint(hand), 1, 1);
-      const t = performance.now() / 1000;
+      const t = now / 1000;
       const x = fx.filter(raw.x, t), y = fy.filter(raw.y, t);
       const stage = document.getElementById("stage")!.getBoundingClientRect();
       if (isTwoFingers(hand)) {
         ink.end();
-        toolbar.hover(stage.left + x * stage.width, stage.top + y * stage.height, performance.now());
+        toolbar.hover(stage.left + x * stage.width, stage.top + y * stage.height, now);
       } else {
-        toolbar.hover(null, 0, performance.now());
+        toolbar.hover(null, 0, now);
         if (pinch.update(hand)) ink.extend(x, y); else ink.end();
       }
       if (isOpenPalm(hand)) {
-        if (wave.update(hand, performance.now())) { ink.clear(); status.textContent = "Cleared"; }
+        if (wave.update(hand, now)) { ink.clear(); status.textContent = "Cleared"; }
       } else wave.reset();
-    } else { toolbar.hover(null, 0, performance.now()); pinch.reset(); fx.reset(); fy.reset(); ink.end(); }
-    requestAnimationFrame(loop);
+    } else if (now - lastSeen > HAND_LOST_GRACE_MS) {
+      toolbar.hover(null, 0, now); pinch.reset(); fx.reset(); fy.reset(); wave.reset(); ink.end();
+    }
   };
-  loop();
+
+  // Run exactly once per new camera frame (no duplicate inference, lowest latency).
+  if ("requestVideoFrameCallback" in video) {
+    const tick = () => { onFrame(); video.requestVideoFrameCallback(tick); };
+    video.requestVideoFrameCallback(tick);
+  } else {
+    const tick = () => { onFrame(); requestAnimationFrame(tick); };
+    tick();
+  }
 }
 
 init().catch((e) => { status.textContent = "Error: " + e.message; console.error(e); });
