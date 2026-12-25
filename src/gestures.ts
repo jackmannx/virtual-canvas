@@ -12,14 +12,23 @@ export const pinchRatio = (h: Hand) => dist(h[THUMB_TIP], h[INDEX_TIP]) / palmSi
 
 export const PINCH_THRESHOLD = 0.25;
 
+/**
+ * Brush point = midpoint of thumb and index tips. The index tip alone swings
+ * while the fingers close, which made the pen jump at the start of a stroke.
+ */
+export function brushPoint(h: Hand): Landmark {
+  const a = h[THUMB_TIP], b = h[INDEX_TIP];
+  return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, z: (a.z + b.z) / 2 };
+}
+
 export function isPinching(h: Hand): boolean {
   return pinchRatio(h) < PINCH_THRESHOLD;
 }
 
 /** Stateful pinch with hysteresis: enter below 0.25, leave above 0.35. */
 export class PinchState {
-  static ENTER = 0.25;
-  static EXIT = 0.35;
+  static ENTER = 0.35; // easier to start
+  static EXIT = 0.5;   // forgiving while writing
   active = false;
   update(h: Hand): boolean {
     const r = pinchRatio(h);

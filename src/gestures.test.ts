@@ -19,14 +19,14 @@ import { PinchState } from "./gestures";
 describe("pinch hysteresis", () => {
   it("does not flicker when the ratio hovers around the threshold", () => {
     const st = new PinchState();
-    // gap 0.045 -> ratio 0.225 (inside), 0.055 -> 0.275 (between enter/exit)
-    const seq = [0.045, 0.055, 0.05, 0.06, 0.055].map((g) => st.update(makeHand({ pinchGap: g })));
+    // gap 0.06 -> ratio 0.3 (inside), 0.08 -> 0.4 (between enter/exit)
+    const seq = [0.06, 0.08, 0.07, 0.09, 0.08].map((g) => st.update(makeHand({ pinchGap: g })));
     expect(seq).toEqual([true, true, true, true, true]);
   });
   it("releases once clearly open", () => {
     const st = new PinchState();
     st.update(makeHand({ pinchGap: 0.01 }));
-    expect(st.update(makeHand({ pinchGap: 0.1 }))).toBe(false);
+    expect(st.update(makeHand({ pinchGap: 0.15 }))).toBe(false);
   });
 });
 
@@ -59,4 +59,12 @@ describe("wave", () => {
     xs.concat(xs).forEach((x, i) => { if (w.update(handAtX(x), i * 60)) count++; });
     expect(count).toBe(1);
   });
+});
+
+import { brushPoint } from "./gestures";
+
+it("brush point is the thumb/index midpoint, steady while the index swings", () => {
+  const a = brushPoint(makeHand({ pinchGap: 0.1 }));
+  expect(a.x).toBeCloseTo(0.55);
+  expect(a.y).toBeCloseTo(0.4);
 });

@@ -2,7 +2,7 @@ import { startCamera } from "./camera";
 import { createTracker } from "./tracker";
 import { drawSkeleton } from "./skeleton";
 import { InkCanvas } from "./canvas";
-import { INDEX_TIP, PinchState, isTwoFingers, isOpenPalm, WaveDetector } from "./gestures";
+import { INDEX_TIP, brushPoint, PinchState, isTwoFingers, isOpenPalm, WaveDetector } from "./gestures";
 import { Toolbar } from "./toolbar";
 import { recognize } from "./ocr";
 import { showResult } from "./ui";
@@ -72,7 +72,8 @@ async function init() {
     const hand = mouseMode ? null : tracker.detect(video);
     if (hand) {
       if (showSkeleton) drawSkeleton(octx, hand);
-      const raw = toCanvas(hand[INDEX_TIP], 1, 1);
+      // two-finger pointer uses the index tip; drawing uses the pinch midpoint
+      const raw = toCanvas(isTwoFingers(hand) ? hand[INDEX_TIP] : brushPoint(hand), 1, 1);
       const t = performance.now() / 1000;
       const x = fx.filter(raw.x, t), y = fy.filter(raw.y, t);
       const stage = document.getElementById("stage")!.getBoundingClientRect();
