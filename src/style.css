@@ -13,3 +13,4 @@ html, body { margin: 0; height: 100%; background: #111; color: #eee; font: 14px 
 #result header { display: flex; gap: 6px; align-items: center; font-weight: 600; }
 #result header button:first-of-type { margin-left: auto; }
 #result pre { white-space: pre-wrap; margin: 8px 0 0; }
+#toolbar .tool { box-shadow: 0 0 0 calc(var(--p, 0) * 6px) #fff8; }

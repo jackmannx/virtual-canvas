@@ -63,11 +63,14 @@ async function init() {
       if (isTwoFingers(hand)) {
         ink.end();
         toolbar.hover(stage.left + x * stage.width, stage.top + y * stage.height, performance.now());
-      } else if (pinch.update(hand)) ink.extend(x, y); else ink.end();
+      } else {
+        toolbar.hover(null, 0, performance.now());
+        if (pinch.update(hand)) ink.extend(x, y); else ink.end();
+      }
       if (isOpenPalm(hand)) {
         if (wave.update(hand, performance.now())) { ink.clear(); status.textContent = "Cleared"; }
       } else wave.reset();
-    } else { pinch.reset(); fx.reset(); fy.reset(); ink.end(); }
+    } else { toolbar.hover(null, 0, performance.now()); pinch.reset(); fx.reset(); fy.reset(); ink.end(); }
     requestAnimationFrame(loop);
   };
   loop();

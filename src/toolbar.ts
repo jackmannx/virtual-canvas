@@ -1,3 +1,5 @@
+import { Dwell } from "./dwell";
+
 export type Tool = { id: string; label: string; color?: string; erase?: boolean };
 
 export const TOOLS: Tool[] = [
@@ -8,12 +10,10 @@ export const TOOLS: Tool[] = [
   { id: "eraser", label: "⌫", erase: true },
 ];
 
-const DWELL_MS = 600;
 
 export class Toolbar {
   els = new Map<string, HTMLElement>();
-  dwellStart = 0;
-  hovered: string | null = null;
+  dwell = new Dwell(600);
 
   constructor(root: HTMLElement, private onPick: (t: Tool) => void) {
     for (const t of TOOLS) {
@@ -33,16 +33,14 @@ export class Toolbar {
     this.onPick(t);
   }
 
-  /** x,y in client pixels. Returns dwell progress 0..1 for the hovered tool. */
-  hover(x: number, y: number, now: number): number {
-    const hit = TOOLS.find((t) => {
+  /** x,y in client pixels, or null when the hand isn't a pointer. Shows dwell progress on the tool. */
+  hover(x: number | null, y: number, now: number) {
+    const hit = x === null ? undefined : TOOLS.find((t) => {
       const r = this.els.get(t.id)!.getBoundingClientRect();
       return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
     });
-    if (!hit) return 0;
-    if (this.hovered !== hit.id) { this.hovered = hit.id; this.dwellStart = now; }
-    const p = (now - this.dwellStart) / DWELL_MS;
-    if (p >= 1) { this.pick(hit); this.dwellStart = now; }
-    return Math.min(p, 1);
+    const { progress, picked } = this.dwell.update(hit?.id ?? null, now);
+    this.els.forEach((el, id) => el.style.setProperty("--p", id === hit?.id ? String(progress) : "0"));
+    if (picked && hit) this.pick(hit);
   }
 }
