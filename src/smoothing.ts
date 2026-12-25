@@ -12,7 +12,12 @@ export class OneEuro {
   private dxf = new LowPass();
   private last: number | null = null;
   private lastT = 0;
-  constructor(public minCutoff = 1.5, public beta = 0.02, public dCutoff = 1) {}
+  /**
+   * Tuned for NORMALIZED coordinates (0..1, speed in screen-widths/second).
+   * The old defaults (beta 0.02) assumed pixels, so the cutoff never rose with
+   * speed and fast writing lagged badly. beta 40: ~1.5 widths/s -> ~60 Hz cutoff.
+   */
+  constructor(public minCutoff = 2, public beta = 40, public dCutoff = 1) {}
 
   private alpha(cutoff: number, dt: number) {
     const tau = 1 / (2 * Math.PI * cutoff);
