@@ -3,6 +3,7 @@ import { createTracker } from "./tracker";
 import { drawSkeleton } from "./skeleton";
 import { InkCanvas } from "./canvas";
 import { INDEX_TIP, PinchState } from "./gestures";
+import { toCanvas } from "./coords";
 
 const video = document.getElementById("video") as HTMLVideoElement;
 const overlay = document.getElementById("overlay") as HTMLCanvasElement;
@@ -48,8 +49,7 @@ async function init() {
     const hand = mouseMode ? null : tracker.detect(video);
     if (hand) {
       if (showSkeleton) drawSkeleton(octx, hand);
-      const tip = hand[INDEX_TIP];
-      const x = tip.x * inkEl.width, y = tip.y * inkEl.height;
+      const { x, y } = toCanvas(hand[INDEX_TIP], inkEl.width, inkEl.height);
       if (pinch.update(hand)) ink.extend(x, y); else ink.end();
     } else { pinch.reset(); ink.end(); }
     requestAnimationFrame(loop);
