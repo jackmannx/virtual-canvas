@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { isPinching, pinchRatio } from "./gestures";
+import { PinchState, pinchRatio } from "./gestures";
+
+const isPinching = (h: ReturnType<typeof makeHand>) => new PinchState().update(h);
 import { makeHand } from "./testutil";
 
 describe("pinch", () => {
@@ -14,7 +16,6 @@ describe("pinch", () => {
   });
 });
 
-import { PinchState } from "./gestures";
 
 describe("pinch hysteresis", () => {
   it("does not flicker when the ratio hovers around the threshold", () => {
