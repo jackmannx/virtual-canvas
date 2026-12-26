@@ -21,6 +21,9 @@ Hand model, WASM and OCR language data are fetched from CDNs on first load (then
 ## Hotkeys
 `O` OCR the drawing · `Z` undo · `C` clear · `S` save PNG · `D` toggle skeleton · `M` mouse mode (draw with mouse; used automatically if the camera is unavailable)
 
+## Docs
+`docs/air-canvas-architecture.pptx`: architecture and file-by-file walkthrough (20 slides).
+
 ## Layout
 `src/gestures.ts` pinch/two-finger/palm/wave detection · `smoothing.ts` One-Euro filter · `dwell.ts` toolbar dwell timer · `canvas.ts` strokes in normalized coords · `ocr.ts` preprocessing + Tesseract · `tracker.ts` MediaPipe
 
