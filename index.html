@@ -6,22 +6,49 @@
   <title>Air Canvas</title>
   <link rel="stylesheet" href="/src/style.css" />
 </head>
-<body>
-  <div id="stage">
+<body data-backdrop="camera">
+  <main id="stage">
     <video id="video" playsinline muted></video>
     <canvas id="ink"></canvas>
+    <canvas id="live"></canvas>
+
+    <div class="dock top" id="dock-colors" role="toolbar" aria-label="Colours and history"></div>
+    <div class="dock left" id="dock-brushes" role="toolbar" aria-label="Brushes"></div>
+    <div class="dock right" id="dock-actions" role="toolbar" aria-label="Board actions"></div>
+
+    <section id="guide">
+      <h1>Draw in the air</h1>
+      <ul>
+        <li><b>Pinch to draw</b> Open your fingers to lift the pen.</li>
+        <li><b>Two fingers to choose</b> Hold them over a button.</li>
+        <li><b>Wave to clear</b> Open palm. Undo brings it back.</li>
+      </ul>
+      <p>Mouse, pen and touch work too. Press <kbd>?</kbd> for shortcuts.</p>
+    </section>
+
+    <div id="status" role="status"><i></i><span id="status-text">Starting</span><span id="fps"></span></div>
+    <button id="retry" hidden>Turn on camera</button>
+
+    <aside id="result" hidden aria-label="Recognized text">
+      <header><h2>Recognized text</h2><button id="close" aria-label="Close">✕</button></header>
+      <pre id="result-text"></pre>
+      <footer><button id="copy">Copy</button><button id="place" class="primary">Replace drawing</button></footer>
+    </aside>
+
+    <aside id="help" hidden aria-label="Shortcuts">
+      <h2>Shortcuts</h2>
+      <dl>
+        <dt>1 – 8</dt><dd>Colour</dd><dt>P K N E</dt><dd>Pen, marker, neon, eraser</dd>
+        <dt>[ ]</dt><dd>Brush size</dd><dt>Z / Shift Z</dt><dd>Undo / redo</dd>
+        <dt>H</dt><dd>Tidy shapes</dd><dt>O</dt><dd>Read handwriting</dd>
+        <dt>B</dt><dd>Background</dd><dt>S / V</dt><dd>Save PNG / SVG</dd>
+        <dt>C</dt><dd>Clear</dd><dt>F</dt><dd>Full screen</dd>
+        <dt>D</dt><dd>Hand outline</dd><dt>M</dt><dd>Pause hand tracking</dd>
+      </dl>
+    </aside>
+
     <canvas id="overlay"></canvas>
-    <div id="toolbar"></div>
-    <div id="status">Starting…</div>
-  </div>
-  <aside id="result" hidden>
-    <header>Recognized text <button id="copy">Copy</button> <button id="close">×</button></header>
-    <pre id="result-text"></pre>
-  </aside>
-  <footer id="hints">
-    Pinch = draw · Two fingers = pick tool · Wave open palm = clear ·
-    <b>O</b> OCR · <b>Z</b> undo · <b>C</b> clear · <b>S</b> save · <b>D</b> skeleton · <b>M</b> mouse mode
-  </footer>
+  </main>
   <script type="module" src="/src/main.ts"></script>
 </body>
 </html>

@@ -56,8 +56,7 @@ export const PINCH_EXIT = 0.5;
 export class PoseTracker {
   static HOLD_MS = 70;
   pose: Pose = "rest";
-  /** When the pending pose first appeared; ink after this is release wobble. */
-  pendingSince: number | null = null;
+  private pendingSince: number | null = null;
   private pending: Pose = "rest";
 
   update(h: TrackedHand, now: number): Pose {
@@ -74,6 +73,8 @@ export class PoseTracker {
     }
     return this.pose;
   }
+  /** A different pose is showing but has not lasted long enough to count. */
+  get releasing() { return this.pendingSince !== null; }
   reset() { this.pose = "rest"; this.pendingSince = null; }
 }
 

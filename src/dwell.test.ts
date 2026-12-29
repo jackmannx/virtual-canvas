@@ -23,3 +23,14 @@ it("restarts when moving to another tool", () => {
   expect(d.update("blue", 1000).picked).toBe(false);
   expect(d.update("blue", 1150).picked).toBe(true);
 });
+
+it("fires once per visit unless asked to repeat", () => {
+  const once = new Dwell(600), again = new Dwell(600);
+  const count = (d: Dwell, repeat: boolean) => {
+    let n = 0;
+    for (let t = 0; t <= 2000; t += 50) if (d.update("undo", t, repeat).picked) n++;
+    return n;
+  };
+  expect(count(once, false)).toBe(1);
+  expect(count(again, true)).toBe(3);
+});

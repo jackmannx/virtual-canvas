@@ -39,13 +39,13 @@ describe("PoseTracker", () => {
     t.update(pinched, 0);
     expect(t.update(open, 33)).toBe("pinch");
     expect(t.update(pinched, 66)).toBe("pinch");
-    expect(t.pendingSince).toBeNull();
+    expect(t.releasing).toBe(false);
   });
-  it("releases when the fingers stay open, and reports when that began", () => {
+  it("releases when the fingers stay open, and says so meanwhile", () => {
     const t = new PoseTracker();
     t.update(pinched, 0);
     t.update(open, 33);
-    expect(t.pendingSince).toBe(33);
+    expect(t.releasing).toBe(true);
     t.update(open, 66);
     expect(t.update(open, 110)).toBe("rest");
   });
