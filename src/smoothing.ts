@@ -1,41 +1,39 @@
-/** One-Euro filter: low lag when moving fast, strong smoothing when slow. */
-class LowPass {
-  y: number | null = null;
-  filter(x: number, alpha: number) {
-    this.y = this.y === null ? x : alpha * x + (1 - alpha) * this.y;
-    return this.y;
-  }
-}
+import type { Pt } from "./view";
 
-export class OneEuro {
-  private xf = new LowPass();
-  private dxf = new LowPass();
-  private last: number | null = null;
-  private lastT = 0;
-  /**
-   * Tuned for NORMALIZED coordinates (0..1, speed in screen-widths/second).
-   * The old defaults (beta 0.02) assumed pixels, so the cutoff never rose with
-   * speed and fast writing lagged badly. beta 40: ~1.5 widths/s -> ~60 Hz cutoff.
-   */
-  constructor(public minCutoff = 2, public beta = 40, public dCutoff = 1) {}
+const alpha = (cutoff: number, dt: number) => 1 / (1 + 1 / (2 * Math.PI * cutoff * dt));
 
-  private alpha(cutoff: number, dt: number) {
-    const tau = 1 / (2 * Math.PI * cutoff);
-    return 1 / (1 + tau / dt);
-  }
+/**
+ * 2D One-Euro filter: heavy smoothing when still, almost none when moving.
+ *
+ * x and y share one cutoff driven by overall speed. Filtering the axes separately
+ * lags whichever axis is momentarily slow, which squashes round letters.
+ *
+ * Units are board heights (see view.ts). Values come from bench/: with beta 22 the
+ * filter itself added ~7px of error while writing, against 0.65px from the model.
+ */
+export class PointFilter {
+  private raw: Pt | null = null;
+  private out: Pt = { x: 0, y: 0 };
+  private v: Pt = { x: 0, y: 0 };
+  private t = 0;
+  constructor(public minCutoff = 1, public beta = 120, public dCutoff = 1) {}
 
   /** t in seconds */
-  filter(x: number, t: number): number {
-    if (this.last === null) {
-      this.last = x; this.lastT = t;
-      return this.xf.filter(x, 1);
+  filter(p: Pt, t: number): Pt {
+    if (!this.raw) {
+      this.raw = p; this.out = p; this.t = t;
+      return p;
     }
-    const dt = Math.max(t - this.lastT, 1e-3);
-    const dx = (x - this.last) / dt;
-    const edx = this.dxf.filter(dx, this.alpha(this.dCutoff, dt));
-    const cutoff = this.minCutoff + this.beta * Math.abs(edx);
-    this.last = x; this.lastT = t;
-    return this.xf.filter(x, this.alpha(cutoff, dt));
+    const dt = Math.max(t - this.t, 1e-3);
+    const ad = alpha(this.dCutoff, dt);
+    this.v = {
+      x: this.v.x + ad * ((p.x - this.raw.x) / dt - this.v.x),
+      y: this.v.y + ad * ((p.y - this.raw.y) / dt - this.v.y),
+    };
+    const a = alpha(this.minCutoff + this.beta * Math.hypot(this.v.x, this.v.y), dt);
+    this.out = { x: this.out.x + a * (p.x - this.out.x), y: this.out.y + a * (p.y - this.out.y) };
+    this.raw = p; this.t = t;
+    return this.out;
   }
-  reset() { this.xf = new LowPass(); this.dxf = new LowPass(); this.last = null; }
+  reset() { this.raw = null; this.v = { x: 0, y: 0 }; }
 }

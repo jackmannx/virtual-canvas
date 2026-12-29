@@ -6,8 +6,8 @@ import { INDEX_TIP, brushPoint, PinchState, isTwoFingers, isOpenPalm, WaveDetect
 import { Toolbar } from "./toolbar";
 import { recognize } from "./ocr";
 import { showResult } from "./ui";
-import { toCanvas } from "./coords";
-import { OneEuro } from "./smoothing";
+import { cameraToBoard, boardToPx } from "./view";
+import { PointFilter } from "./smoothing";
 
 const video = document.getElementById("video") as HTMLVideoElement;
 const overlay = document.getElementById("overlay") as HTMLCanvasElement;
@@ -20,7 +20,7 @@ const wave = new WaveDetector();
 const toolbar = new Toolbar(document.getElementById("toolbar")!, (t) => {
   if (t.erase) ink.erase = true; else { ink.erase = false; ink.color = t.color!; }
 });
-const fx = new OneEuro(), fy = new OneEuro();
+const smooth = new PointFilter();
 
 let showSkeleton = true;
 let mouseMode = false;
@@ -78,10 +78,11 @@ async function init() {
       lastSeen = now;
       if (showSkeleton) drawSkeleton(octx, hand);
       // two-finger pointer uses the index tip; drawing uses the pinch midpoint
-      const raw = toCanvas(isTwoFingers(hand) ? hand[INDEX_TIP] : brushPoint(hand), 1, 1);
-      const t = now / 1000;
-      const x = fx.filter(raw.x, t), y = fy.filter(raw.y, t);
       const stage = document.getElementById("stage")!.getBoundingClientRect();
+      const size = { w: stage.width, h: stage.height };
+      const raw = cameraToBoard(isTwoFingers(hand) ? hand[INDEX_TIP] : brushPoint(hand), { w: video.videoWidth, h: video.videoHeight }, size);
+      const px = boardToPx(smooth.filter(raw, now / 1000), size);
+      const x = px.x / size.w, y = px.y / size.h;
       if (isTwoFingers(hand)) {
         ink.end();
         toolbar.hover(stage.left + x * stage.width, stage.top + y * stage.height, now);
@@ -93,7 +94,7 @@ async function init() {
         if (wave.update(hand, now)) { ink.clear(); status.textContent = "Cleared"; }
       } else wave.reset();
     } else if (now - lastSeen > HAND_LOST_GRACE_MS) {
-      toolbar.hover(null, 0, now); pinch.reset(); fx.reset(); fy.reset(); wave.reset(); ink.end();
+      toolbar.hover(null, 0, now); pinch.reset(); smooth.reset(); wave.reset(); ink.end();
     }
   };
 
