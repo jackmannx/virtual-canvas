@@ -1,34 +1,67 @@
 # Air Canvas
 
-A webcam whiteboard: your index fingertip is the brush (MediaPipe Hand Landmarker), and a hotkey turns your handwriting into text with local OCR (Tesseract.js).
+Draw in the air with your hand and a webcam. Everything runs in the browser: MediaPipe tracks the hand, and Tesseract.js can turn your handwriting into text.
 
 ## Run
 ```bash
 npm install
-npm run dev     # open http://127.0.0.1:5173 and allow the camera
-npm test        # gesture / smoothing / dwell / OCR-prep unit tests
+npm run dev     # open the printed address and allow the camera
+npm test
 npm run build
 ```
-Hand model, WASM and OCR language data are fetched from CDNs on first load (then cached by the browser). No API keys; recognition runs in your browser.
+The hand model and OCR language data are downloaded on first use, then cached by the browser. Video never leaves your computer.
 
 ## Gestures
 | Gesture | Action |
 | --- | --- |
-| Pinch thumb + index | Draw at the index fingertip |
-| Index + middle up | Pointer: hold over a colour/eraser for ~0.6s to pick it |
-| Open palm, wave side to side | Clear the canvas |
+| Pinch thumb + index | Draw. On a button: press it |
+| Index + middle up | Point. Hold over a button for 0.6 s to press it |
+| Open palm, wave side to side | Clear (undo brings it back) |
 
-## Hotkeys
-`O` OCR the drawing · `Z` undo · `C` clear · `S` save PNG · `D` toggle skeleton · `M` mouse mode (draw with mouse; used automatically if the camera is unavailable)
+The ring around the cursor closes as your fingers do, so you can see how close you are to drawing. Mouse, pen and touch always work too.
 
-## Docs
-`docs/air-canvas-architecture.pptx`: architecture and file-by-file walkthrough (20 slides).
+## Features
+- Pen, marker, neon and eraser, in three sizes and eight colours
+- Tidy shapes: rough lines, circles, ellipses, rectangles and triangles snap clean
+- Read handwriting, then copy it or replace the drawing with typed text
+- Undo/redo, autosave in this browser, PNG and SVG export
+- Camera, plain and dot-grid backgrounds
 
-## Layout
-`src/gestures.ts` pinch/two-finger/palm/wave detection · `smoothing.ts` One-Euro filter · `dwell.ts` toolbar dwell timer · `canvas.ts` strokes in normalized coords · `ocr.ts` preprocessing + Tesseract · `tracker.ts` MediaPipe
+Press `?` in the app for keyboard shortcuts.
+
+## Code
+| File | Role |
+| --- | --- |
+| `main.ts` | Wires camera, gestures, controls and ink together |
+| `tracker.ts` | MediaPipe hand model (GPU, CPU fallback) |
+| `gestures.ts` | Pose per frame, debouncing, wave detection |
+| `smoothing.ts` | 2D One-Euro filter |
+| `view.ts` | Camera, screen and board coordinates |
+| `canvas.ts` | Ink engine, brushes, export |
+| `shapes.ts` · `history.ts` · `storage.ts` | Shape recognition, undo/redo, autosave |
+| `controls.ts` · `dwell.ts` · `overlay.ts` · `ui.ts` | Docks, hold-to-press, cursor, panels |
+| `ocr.ts` | OCR preprocessing and Tesseract |
+
+`docs/air-canvas-architecture.pptx` describes the first version and predates the current tracking, ink engine and interface.
+
+## Measuring tracking
+`bench/` runs the real hand model on real hand photos moved along a known path, so changes can be scored rather than guessed. With the dev server running and the camera blocked, in the app's console:
+```js
+const d = await import("/bench/drive.ts");
+await d.setup("pointing_up");
+await d.writeAndScore(100); // error of the saved ink, in camera pixels
+```
+
+| Letter-sized loops at 30 fps, 960×540 | Mean error |
+| --- | --- |
+| Hand model alone | 0.65 px |
+| First version, after its smoothing filter | 7.2 px |
+| Now, full app | 1.6 px |
 
 ## Tuning
-`src/smoothing.ts` (`minCutoff` = steadiness when still, `beta` = responsiveness when moving fast), `PinchState.ENTER/EXIT` in `src/gestures.ts` (pinch sensitivity), `HAND_LOST_GRACE_MS` in `src/main.ts`.
+`smoothing.ts` (`minCutoff` steadiness when still, `beta` responsiveness when moving), `PINCH_ENTER` / `PINCH_EXIT` and `PoseTracker.HOLD_MS` in `gestures.ts`.
 
 ## Known limits
-Gesture thresholds were validated with synthetic landmark tests, not tuned on a live webcam; expect to adjust `PinchState` / `WaveDetector` constants. OCR works best on printed-style capitals; cursive is poor. Shape snapping is not implemented.
+- The bench has no pinch photo: it simulates the pinch by moving the detected thumb. Pinch thresholds still need tuning against live webcams.
+- Dim light and motion blur are not covered by the bench.
+- OCR works best on large, separate capitals. Cursive is poor.
