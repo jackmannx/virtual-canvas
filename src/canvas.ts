@@ -13,6 +13,8 @@ export type Item =
 const WIDTH: Record<Brush, number> = { pen: 1, marker: 2.6, neon: 0.8, eraser: 4 };
 /** Closing a fist passes through a pinch for a frame or two. A deliberate dot lasts longer. */
 const MIN_HAND_STROKE_MS = 60;
+/** Samples closer than this are tremor, and make the outline ragged. */
+const MIN_STEP = 0.003;
 export const TEXT_FONT = "ui-rounded, 'Segoe UI', system-ui, sans-serif";
 
 /** Outline polygon -> smooth closed SVG path (also valid for Path2D). */
@@ -80,8 +82,10 @@ export class InkCanvas {
 
   extend(p: Pt, now: number) {
     this.current ??= { points: [], times: [] };
-    this.current.points.push(p);
     this.current.times.push(now);
+    const prev = this.current.points[this.current.points.length - 1];
+    if (prev && Math.hypot(p.x - prev.x, p.y - prev.y) < MIN_STEP) return;
+    this.current.points.push(p);
     this.drawLive();
   }
 
@@ -161,7 +165,7 @@ export class InkCanvas {
       }
     };
     if (i.brush === "eraser") c.globalCompositeOperation = "destination-out";
-    if (i.brush === "marker") c.globalAlpha = 0.4;
+    if (i.brush === "marker") c.globalAlpha = 0.55;
     if (i.brush === "neon") {
       c.shadowColor = i.color; c.shadowBlur = px * 2.5 * k;
       draw(1);
@@ -213,7 +217,7 @@ export function itemsToSVG(items: Item[], s: Size, background: string): string {
       const id = `e${masks++}`;
       defs += `<mask id="${id}" maskUnits="userSpaceOnUse" x="0" y="0" width="${s.w}" height="${s.h}"><rect width="100%" height="100%" fill="#fff"/>${mark(1, "#000")}</mask>`;
       body = `<g mask="url(#${id})">${body}</g>`;
-    } else if (i.brush === "marker") body += mark(1, i.color, ' opacity=".4"');
+    } else if (i.brush === "marker") body += mark(1, i.color, ' opacity=".55"');
     else if (i.brush === "neon") body += mark(1, i.color, ` style="filter:drop-shadow(0 0 ${(i.size * s.h).toFixed(1)}px ${i.color})"`) + mark(0.4, "#fff", ' opacity=".85"');
     else body += mark(1, i.color);
   }

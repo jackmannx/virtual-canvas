@@ -35,7 +35,7 @@ function corners(p: Pt[], c: Pt, size: number): Pt[] {
 
 /** Turn a rough stroke into the clean shape it looks like, or null to leave it as drawn. */
 export function recognizeShape(p: Pt[]): Shape | null {
-  if (p.length < 5) return null;
+  if (p.length < 2) return null;
   const xs = p.map((q) => q.x), ys = p.map((q) => q.y);
   const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
   const w = x1 - x0, h = y1 - y0, size = Math.hypot(w, h), len = length(p);
