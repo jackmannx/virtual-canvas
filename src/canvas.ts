@@ -1,96 +1,221 @@
-/** Stroke points are normalized 0..1 so they survive resizes and any devicePixelRatio. */
-type P = { x: number; y: number };
-export type Stroke = { color: string; width: number; erase: boolean; points: { x: number; y: number }[] };
+import { getStroke } from "perfect-freehand";
+import { History } from "./history";
+import { recognizeShape } from "./shapes";
+import { boardToPx, type Pt, type Size } from "./view";
+
+export type Brush = "pen" | "marker" | "neon" | "eraser";
+/** All positions and sizes are in board units (1 = stage height). */
+export type Item =
+  | { kind: "stroke"; brush: Brush; color: string; size: number; points: Pt[] }
+  | { kind: "shape"; brush: Brush; color: string; size: number; points: Pt[]; closed: boolean }
+  | { kind: "text"; text: string; color: string; size: number; at: Pt };
+
+const WIDTH: Record<Brush, number> = { pen: 1, marker: 2.6, neon: 0.8, eraser: 4 };
+/** Closing a fist passes through a pinch for a frame or two. A deliberate dot lasts longer. */
+const MIN_HAND_STROKE_MS = 60;
+export const TEXT_FONT = "ui-rounded, 'Segoe UI', system-ui, sans-serif";
+
+/** Outline polygon -> smooth closed SVG path (also valid for Path2D). */
+function outlinePath(o: number[][]): string {
+  if (o.length < 2) return "";
+  const f = (n: number) => n.toFixed(1);
+  let s = `M${f(o[0][0])} ${f(o[0][1])}Q`;
+  for (let i = 0; i < o.length; i++) {
+    const [x0, y0] = o[i], [x1, y1] = o[(i + 1) % o.length];
+    s += `${f(x0)} ${f(y0)} ${f((x0 + x1) / 2)} ${f((y0 + y1) / 2)} `;
+  }
+  return s + "Z";
+}
+
+function strokePath(points: Pt[], size: number, brush: Brush, s: Size): string {
+  const even = brush === "marker" || brush === "eraser";
+  return outlinePath(getStroke(points.map((p) => { const q = boardToPx(p, s); return [q.x, q.y]; }), {
+    size: size * WIDTH[brush] * s.h,
+    thinning: even ? 0 : 0.45, // faster = thinner, like a real pen
+    smoothing: 0.6,
+    streamline: 0.3,
+    simulatePressure: !even,
+    last: true,
+  }));
+}
+
+const polyPath = (points: Pt[], closed: boolean, s: Size) =>
+  points.map((p, i) => { const q = boardToPx(p, s); return `${i ? "L" : "M"}${q.x.toFixed(1)} ${q.y.toFixed(1)}`; }).join("") + (closed ? "Z" : "");
 
 export class InkCanvas {
-  ctx: CanvasRenderingContext2D;
-  strokes: Stroke[] = [];
-  current: Stroke | null = null;
-  color = "#ef4444";
-  erase = false;
+  brush: Brush = "pen";
+  color = "#ff5d5d";
+  size = 0.012;
+  snapShapes = false;
+  onChange: () => void = () => {};
+  /** Called with the shape name when a stroke is tidied up. */
+  onSnap: (name: string) => void = () => {};
 
-  constructor(public canvas: HTMLCanvasElement) {
-    this.ctx = canvas.getContext("2d")!;
+  private history = new History<Item[]>([]);
+  private current: { points: Pt[]; times: number[] } | null = null;
+  private base: CanvasRenderingContext2D;
+  private top: CanvasRenderingContext2D;
+
+  /** `ink` holds finished items; `live` holds only the stroke in progress, so long drawings stay fast. */
+  constructor(public ink: HTMLCanvasElement, private live: HTMLCanvasElement) {
+    this.base = ink.getContext("2d")!;
+    this.top = live.getContext("2d")!;
     this.resize();
-    new ResizeObserver(() => this.resize()).observe(canvas);
+    new ResizeObserver(() => this.resize()).observe(ink);
   }
 
-  /** Match the backing store to CSS size x devicePixelRatio, then replay strokes. */
-  resize() {
+  get items() { return this.history.now; }
+  get canUndo() { return this.history.canUndo; }
+  get canRedo() { return this.history.canRedo; }
+  get drawing() { return this.current !== null; }
+  get stage(): Size { return { w: this.ink.clientWidth, h: this.ink.clientHeight }; }
+
+  private resize() {
     const dpr = window.devicePixelRatio || 1;
-    const w = Math.round(this.canvas.clientWidth * dpr), h = Math.round(this.canvas.clientHeight * dpr);
-    if (w === this.canvas.width && h === this.canvas.height) return;
-    this.canvas.width = w;
-    this.canvas.height = h;
+    const w = Math.round(this.ink.clientWidth * dpr), h = Math.round(this.ink.clientHeight * dpr);
+    if (!w || !h || (w === this.ink.width && h === this.ink.height)) return;
+    for (const c of [this.ink, this.live]) { c.width = w; c.height = h; }
     this.redraw();
   }
 
-  begin(x: number, y: number) {
-    this.current = { color: this.color, width: this.erase ? 40 : 8, erase: this.erase, points: [{ x, y }] };
-    this.strokes.push(this.current);
+  extend(p: Pt, now: number) {
+    this.current ??= { points: [], times: [] };
+    this.current.points.push(p);
+    this.current.times.push(now);
+    this.drawLive();
   }
 
-  extend(x: number, y: number) {
-    if (!this.current) return this.begin(x, y);
-    const pts = this.current.points;
-    pts.push({ x, y });
-    this.drawTail(this.current, this.current.points.length);
-  }
-
-  end() {
-    if (this.current && this.current.points.length > 1) this.drawTail(this.current, this.current.points.length, true);
+  /** Finish the stroke. A mouse click is always deliberate, so pass `keepBrief`. */
+  end(keepBrief = false) {
+    const c = this.current;
+    if (!c) return;
     this.current = null;
+    this.wipe(this.top);
+    const brief = c.times[c.times.length - 1] - c.times[0] < MIN_HAND_STROKE_MS;
+    if (brief && !keepBrief) { this.redraw(); return; }
+
+    const { points } = c, { brush, color, size } = this;
+    const shape = this.snapShapes && brush !== "eraser" ? recognizeShape(points) : null;
+    if (shape) this.onSnap(shape.name);
+    this.add(shape
+      ? { kind: "shape", brush, color, size, points: shape.points, closed: shape.closed }
+      : { kind: "stroke", brush, color, size, points });
   }
 
-  private mid(a: P, b: P): P { return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; }
+  add(item: Item) { this.commit([...this.items, item]); }
+  clear() { this.current = null; if (this.items.length) this.commit([]); else this.redraw(); }
+  undo() { if (this.history.undo()) this.changed(); }
+  redo() { if (this.history.redo()) this.changed(); }
+  /** Restore a saved board without making it undoable. */
+  load(items: Item[]) { this.history = new History(items); this.redraw(); }
 
-  /**
-   * Incrementally draw smooth curves: quadratic segments between successive
-   * midpoints with the sample as control point. Removes polyline corners that
-   * make handwriting look (and OCR) worse.
-   */
-  private drawTail(s: Stroke, n: number, final = false) {
-    const p = s.points;
-    if (n === 2) { this.path(s, [p[0], this.mid(p[0], p[1])]); return; }
-    if (n >= 3) {
-      const from = this.mid(p[n - 3], p[n - 2]), ctrl = p[n - 2], to = this.mid(p[n - 2], p[n - 1]);
-      this.path(s, [from, ctrl, to]);
+  /** Swap all handwriting for typed text in the same place. */
+  replaceWithText(text: string) {
+    const pts = this.items.flatMap((i) => (i.kind === "text" || i.brush === "eraser" ? [] : i.points));
+    if (!pts.length) return;
+    const x0 = Math.min(...pts.map((p) => p.x)), y0 = Math.min(...pts.map((p) => p.y)), y1 = Math.max(...pts.map((p) => p.y));
+    const lines = text.split("\n").length;
+    const size = Math.min(0.2, Math.max(0.04, (y1 - y0) / lines / 1.2));
+    this.commit([{ kind: "text", text, color: this.color, size, at: { x: x0, y: y0 } }]);
+  }
+
+  private commit(items: Item[]) { this.history.push(items); this.changed(); }
+  private changed() { this.redraw(); this.onChange(); }
+
+  private wipe(c: CanvasRenderingContext2D) {
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.clearRect(0, 0, c.canvas.width, c.canvas.height);
+  }
+
+  private drawLive() {
+    const item: Item = { kind: "stroke", brush: this.brush, color: this.color, size: this.size, points: this.current!.points };
+    // The eraser removes finished ink, so it has to act on the base layer directly.
+    if (this.brush === "eraser") this.paint(this.base, { ...item, points: item.points.slice(-4) });
+    else { this.wipe(this.top); this.paint(this.top, item); }
+  }
+
+  private redraw() {
+    this.wipe(this.base);
+    for (const i of this.items) this.paint(this.base, i);
+  }
+
+  private paint(c: CanvasRenderingContext2D, i: Item) {
+    const s = this.stage, k = c.canvas.width / s.w;
+    c.setTransform(k, 0, 0, k, 0, 0);
+    c.save();
+    c.fillStyle = c.strokeStyle = i.color;
+    if (i.kind === "text") {
+      c.font = `600 ${i.size * s.h}px ${TEXT_FONT}`;
+      c.textBaseline = "top";
+      const at = boardToPx(i.at, s);
+      i.text.split("\n").forEach((l, n) => c.fillText(l, at.x, at.y + n * i.size * s.h * 1.2));
+      c.restore();
+      return;
     }
-    if (final && n >= 2) this.path(s, [this.mid(p[n - 2], p[n - 1]), p[n - 1]]);
-  }
-
-  /** 2 points = line, 3 points = quadratic (normalized coords). */
-  private path(s: Stroke, q: P[]) {
-    const c = this.ctx;
-    const W = this.canvas.width, H = this.canvas.height, dpr = window.devicePixelRatio || 1;
-    c.globalCompositeOperation = s.erase ? "destination-out" : "source-over";
-    c.strokeStyle = s.color;
-    c.lineWidth = s.width * dpr;
-    c.lineCap = "round";
-    c.lineJoin = "round";
-    c.beginPath();
-    c.moveTo(q[0].x * W, q[0].y * H);
-    if (q.length === 3) c.quadraticCurveTo(q[1].x * W, q[1].y * H, q[2].x * W, q[2].y * H);
-    else c.lineTo(q[1].x * W, q[1].y * H);
-    c.stroke();
-  }
-
-  undo() {
-    this.strokes.pop();
-    this.redraw();
-  }
-
-  clear() {
-    this.strokes = [];
-    this.redraw();
-  }
-
-  redraw() {
-    this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
-    for (const s of this.strokes) {
-      for (let n = 2; n <= s.points.length; n++) {
-        this.drawTail(s, n, n === s.points.length && s !== this.current);
+    const px = i.size * WIDTH[i.brush] * s.h;
+    const draw = (scale: number) => {
+      if (i.kind === "stroke") c.fill(new Path2D(strokePath(i.points, i.size * scale, i.brush, s)));
+      else {
+        c.lineWidth = px * scale; c.lineJoin = c.lineCap = "round";
+        c.stroke(new Path2D(polyPath(i.points, i.closed, s)));
       }
-    }
+    };
+    if (i.brush === "eraser") c.globalCompositeOperation = "destination-out";
+    if (i.brush === "marker") c.globalAlpha = 0.4;
+    if (i.brush === "neon") {
+      c.shadowColor = i.color; c.shadowBlur = px * 2.5 * k;
+      draw(1);
+      c.shadowBlur = px * k;
+      draw(1);
+      c.shadowBlur = 0; c.fillStyle = c.strokeStyle = "#fff"; c.globalAlpha = 0.85;
+      draw(0.4);
+    } else draw(1);
+    c.restore();
   }
+
+  /** The board without glow or transparency, which confuse OCR. */
+  plainCopy(): HTMLCanvasElement {
+    const out = document.createElement("canvas");
+    out.width = this.ink.width; out.height = this.ink.height;
+    const c = out.getContext("2d")!;
+    for (const i of this.items) this.paint(c, i.kind === "text" || i.brush === "eraser" ? i : { ...i, brush: "pen" });
+    return out;
+  }
+
+  toPNG(background: string): Promise<Blob | null> {
+    const out = document.createElement("canvas");
+    out.width = this.ink.width; out.height = this.ink.height;
+    const c = out.getContext("2d")!;
+    c.fillStyle = background; c.fillRect(0, 0, out.width, out.height);
+    c.drawImage(this.ink, 0, 0);
+    return new Promise((r) => out.toBlob(r, "image/png"));
+  }
+
+  toSVG(background: string): string { return itemsToSVG(this.items, this.stage, background); }
+}
+
+const esc = (t: string) => t.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+
+export function itemsToSVG(items: Item[], s: Size, background: string): string {
+  let body = "", defs = "", masks = 0;
+  for (const i of items) {
+    if (i.kind === "text") {
+      const at = boardToPx(i.at, s), px = i.size * s.h;
+      body += i.text.split("\n").map((l, n) =>
+        `<text x="${at.x.toFixed(1)}" y="${(at.y + px * (0.85 + n * 1.2)).toFixed(1)}" font-size="${px.toFixed(1)}" font-weight="600" font-family="${esc(TEXT_FONT)}" fill="${i.color}">${esc(l)}</text>`).join("");
+      continue;
+    }
+    const mark = (scale: number, color: string, extra = "") => (i.kind === "stroke"
+      ? `<path d="${strokePath(i.points, i.size * scale, i.brush, s)}" fill="${color}"${extra}/>`
+      : `<path d="${polyPath(i.points, i.closed, s)}" fill="none" stroke="${color}" stroke-width="${(i.size * WIDTH[i.brush] * s.h * scale).toFixed(1)}" stroke-linecap="round" stroke-linejoin="round"${extra}/>`);
+    if (i.brush === "eraser") {
+      // An eraser hides everything drawn before it, and nothing after.
+      const id = `e${masks++}`;
+      defs += `<mask id="${id}" maskUnits="userSpaceOnUse" x="0" y="0" width="${s.w}" height="${s.h}"><rect width="100%" height="100%" fill="#fff"/>${mark(1, "#000")}</mask>`;
+      body = `<g mask="url(#${id})">${body}</g>`;
+    } else if (i.brush === "marker") body += mark(1, i.color, ' opacity=".4"');
+    else if (i.brush === "neon") body += mark(1, i.color, ` style="filter:drop-shadow(0 0 ${(i.size * s.h).toFixed(1)}px ${i.color})"`) + mark(0.4, "#fff", ' opacity=".85"');
+    else body += mark(1, i.color);
+  }
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${s.w} ${s.h}"><defs>${defs}</defs><rect width="100%" height="100%" fill="${background}"/>${body}</svg>`;
 }
