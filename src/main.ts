@@ -2,7 +2,7 @@ import { startCamera } from "./camera";
 import { createTracker } from "./tracker";
 import { drawSkeleton } from "./skeleton";
 import { InkCanvas } from "./canvas";
-import { INDEX_TIP, brushPoint, PinchState, isTwoFingers, isOpenPalm, WaveDetector } from "./gestures";
+import { pointer, PoseTracker, WaveDetector } from "./gestures";
 import { Toolbar } from "./toolbar";
 import { recognize } from "./ocr";
 import { showResult } from "./ui";
@@ -15,7 +15,7 @@ const inkEl = document.getElementById("ink") as HTMLCanvasElement;
 const status = document.getElementById("status")!;
 const octx = overlay.getContext("2d")!;
 const ink = new InkCanvas(inkEl);
-const pinch = new PinchState();
+const poses = new PoseTracker();
 const wave = new WaveDetector();
 const toolbar = new Toolbar(document.getElementById("toolbar")!, (t) => {
   if (t.erase) ink.erase = true; else { ink.erase = false; ink.color = t.color!; }
@@ -76,25 +76,25 @@ async function init() {
     const hand = mouseMode ? null : tracker.detect(video);
     if (hand) {
       lastSeen = now;
-      if (showSkeleton) drawSkeleton(octx, hand);
-      // two-finger pointer uses the index tip; drawing uses the pinch midpoint
+      if (showSkeleton) drawSkeleton(octx, hand.image);
+      const pose = poses.update(hand, now);
       const stage = document.getElementById("stage")!.getBoundingClientRect();
       const size = { w: stage.width, h: stage.height };
-      const raw = cameraToBoard(isTwoFingers(hand) ? hand[INDEX_TIP] : brushPoint(hand), { w: video.videoWidth, h: video.videoHeight }, size);
+      const raw = cameraToBoard(pointer(hand.image, pose), { w: video.videoWidth, h: video.videoHeight }, size);
       const px = boardToPx(smooth.filter(raw, now / 1000), size);
       const x = px.x / size.w, y = px.y / size.h;
-      if (isTwoFingers(hand)) {
+      if (pose === "point") {
         ink.end();
         toolbar.hover(stage.left + x * stage.width, stage.top + y * stage.height, now);
       } else {
         toolbar.hover(null, 0, now);
-        if (pinch.update(hand)) ink.extend(x, y); else ink.end();
+        if (pose === "pinch") ink.extend(x, y); else ink.end();
       }
-      if (isOpenPalm(hand)) {
-        if (wave.update(hand, now)) { ink.clear(); status.textContent = "Cleared"; }
+      if (pose === "palm") {
+        if (wave.update(hand.hand, now)) { ink.clear(); status.textContent = "Cleared"; }
       } else wave.reset();
     } else if (now - lastSeen > HAND_LOST_GRACE_MS) {
-      toolbar.hover(null, 0, now); pinch.reset(); smooth.reset(); wave.reset(); ink.end();
+      toolbar.hover(null, 0, now); poses.reset(); smooth.reset(); wave.reset(); ink.end();
     }
   };
 
