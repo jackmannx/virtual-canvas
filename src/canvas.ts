@@ -1,4 +1,5 @@
 import { getStroke } from "perfect-freehand";
+import { smoothCurve } from "./curve";
 import { History } from "./history";
 import { recognizeShape } from "./shapes";
 import { boardToPx, type Pt, type Size } from "./view";
@@ -15,6 +16,7 @@ const WIDTH: Record<Brush, number> = { pen: 1, marker: 2.6, neon: 0.8, eraser: 4
 const MIN_HAND_STROKE_MS = 60;
 /** Samples closer than this are tremor, and make the outline ragged. */
 const MIN_STEP = 0.003;
+export const STREAMLINE = 0.3;
 export const TEXT_FONT = "ui-rounded, 'Segoe UI', system-ui, sans-serif";
 
 /** Outline polygon -> smooth closed SVG path (also valid for Path2D). */
@@ -31,12 +33,12 @@ function outlinePath(o: number[][]): string {
 
 function strokePath(points: Pt[], size: number, brush: Brush, s: Size): string {
   const even = brush === "marker" || brush === "eraser";
-  return outlinePath(getStroke(points.map((p) => { const q = boardToPx(p, s); return [q.x, q.y]; }), {
+  return outlinePath(getStroke(smoothCurve(points, size).map((p) => { const q = boardToPx(p, s); return [q.x, q.y, p.pressure]; }), {
     size: size * WIDTH[brush] * s.h,
     thinning: even ? 0 : 0.45, // faster = thinner, like a real pen
     smoothing: 0.6,
-    streamline: 0.3,
-    simulatePressure: !even,
+    streamline: STREAMLINE,
+    simulatePressure: false, // it reads speed from point spacing, which smoothCurve evens out
     last: true,
   }));
 }
