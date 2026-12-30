@@ -22,6 +22,7 @@ export const ICON = {
   marker: icon("M9 14l-3 3v3h5l2-2M9 14l8-10 4 3-8 11zM3 21h4"),
   neon: icon("M13 2L5 13h6l-1 9 9-12h-6z"),
   eraser: icon("M8 20l-5-5L14 4l6 6-10 10zM9 9l6 6M8 20h12"),
+  laser: icon("M4 20L14 10M18 3v3M18 9v3M13.5 7.5h3M19.5 7.5h3"),
   undo: icon("M9 6L4 11l5 5M4 11h10a5 5 0 010 10h-2"),
   redo: icon("M15 6l5 5-5 5M20 11H10a5 5 0 000 10h2"),
   shapes: icon("M4 4h9v9H4zM16 10a5.5 5.5 0 11-5.5 6"),

@@ -6,6 +6,8 @@ import { recognizeShape, type Shape } from "./shapes";
 import { boardToPx, type Pt, type Size } from "./view";
 
 export type Brush = "pen" | "marker" | "neon" | "eraser";
+/** The laser is a pointer, not ink: it fades by itself and is never saved. */
+export type Tool = Brush | "laser";
 /** All positions and sizes are in board units (1 = stage height). */
 export type Item =
   | { kind: "stroke"; brush: Brush; color: string; size: number; points: Pt[] }
@@ -17,6 +19,7 @@ const WIDTH: Record<Brush, number> = { pen: 1, marker: 2.6, neon: 0.8, eraser: 4
 const MIN_HAND_STROKE_MS = 60;
 /** Samples closer than this are tremor, and make the outline ragged. */
 const MIN_STEP = 0.003;
+const LASER_MS = 900;
 export const STREAMLINE = 0.3;
 export const TEXT_FONT = "ui-rounded, 'Segoe UI', system-ui, sans-serif";
 
@@ -48,7 +51,7 @@ const polyPath = (points: Pt[], closed: boolean, s: Size) =>
   points.map((p, i) => { const q = boardToPx(p, s); return `${i ? "L" : "M"}${q.x.toFixed(1)} ${q.y.toFixed(1)}`; }).join("") + (closed ? "Z" : "");
 
 export class InkCanvas {
-  brush: Brush = "pen";
+  private tool: Tool = "pen";
   color = "#ff5d5d";
   size = 0.012;
   snapShapes = false;
@@ -58,6 +61,7 @@ export class InkCanvas {
 
   private history = new History<Item[]>([]);
   private current: { points: Pt[]; times: number[]; rest: Rest; tidy: Shape | null } | null = null;
+  private trail: { p: Pt; t: number; start: boolean }[] = [];
   private base: CanvasRenderingContext2D;
   private top: CanvasRenderingContext2D;
 
@@ -69,6 +73,9 @@ export class InkCanvas {
     new ResizeObserver(() => this.resize()).observe(ink);
   }
 
+  get brush() { return this.tool; }
+  /** Changing brush mid-stroke finishes that stroke, so one stroke never mixes two brushes. */
+  set brush(b: Tool) { if (b !== this.tool) this.end(true); this.tool = b; }
   get items() { return this.history.now; }
   get canUndo() { return this.history.canUndo; }
   get canRedo() { return this.history.canRedo; }
@@ -84,10 +91,15 @@ export class InkCanvas {
   }
 
   extend(p: Pt, now: number) {
+    if (this.brush === "laser") {
+      if (!this.trail.length) requestAnimationFrame(this.fadeLaser);
+      this.trail.push({ p, t: now, start: !this.current });
+    } else if (!this.current) this.trail = []; // both use the live layer
     this.current ??= { points: [], times: [], rest: new Rest(), tidy: null };
     if (this.current.tidy) return; // already snapped: wait for the pen to lift
     this.current.times.push(now);
     const prev = this.current.points[this.current.points.length - 1];
+    if (this.brush === "laser") return;
     if (!prev || Math.hypot(p.x - prev.x, p.y - prev.y) >= MIN_STEP) {
       this.current.points.push(p);
       this.drawLive();
@@ -98,7 +110,7 @@ export class InkCanvas {
   /** Resting at the end of a stroke tidies it. A still mouse sends no events, so call this on a timer for one. */
   hold(now: number, p = this.current?.points.at(-1)) {
     const c = this.current;
-    if (!c || !p || c.tidy || this.brush === "eraser") return;
+    if (!c || !p || c.tidy || this.brush === "eraser" || this.brush === "laser") return;
     if (!c.rest.update(p, c.points.length, now)) return;
     c.tidy = recognizeShape(c.points.slice(0, c.rest.from));
     if (!c.tidy) return;
@@ -116,6 +128,7 @@ export class InkCanvas {
     const c = this.current;
     if (!c) return;
     this.current = null;
+    if (this.brush === "laser") return;
     this.wipe(this.top);
     const brief = c.times[c.times.length - 1] - c.times[0] < MIN_HAND_STROKE_MS;
     if (brief && !keepBrief) { this.redraw(); return; }
@@ -134,8 +147,35 @@ export class InkCanvas {
     this.add(shape ? this.asShape(shape, brush) : rough);
   }
 
+  /** A comet tail: thick at the tip, thinning to nothing as it ages. */
+  private fadeLaser = () => {
+    const now = performance.now(), s = this.stage, c = this.top;
+    this.trail = this.trail.filter((q) => now - q.t < LASER_MS);
+    if (this.brush !== "laser") {
+      this.trail = [];
+      if (!this.current) this.wipe(c);
+      return;
+    }
+    this.wipe(c);
+    if (!this.trail.length) return;
+    const k = c.canvas.width / s.w, px = Math.max(this.size, 0.009) * s.h;
+    c.setTransform(k, 0, 0, k, 0, 0);
+    c.save();
+    c.lineCap = "round"; c.shadowColor = this.color; c.shadowBlur = px * 1.5 * k;
+    for (const [color, scale] of [[this.color, 1], ["#fff", 0.4]] as const) {
+      c.strokeStyle = color;
+      this.trail.forEach((q, i) => {
+        const a = q.start || !i ? q.p : this.trail[i - 1].p, u = boardToPx(a, s), v = boardToPx(q.p, s);
+        c.lineWidth = px * scale * Math.max(0.05, 1 - (now - q.t) / LASER_MS);
+        c.beginPath(); c.moveTo(u.x, u.y); c.lineTo(v.x, v.y); c.stroke();
+      });
+    }
+    c.restore();
+    requestAnimationFrame(this.fadeLaser);
+  };
+
   add(item: Item) { this.commit([...this.items, item]); }
-  clear() { this.current = null; if (this.items.length) this.commit([]); else this.redraw(); }
+  clear() { this.current = null; this.trail = []; if (this.items.length) this.commit([]); else this.redraw(); }
   undo() { if (this.history.undo()) this.changed(); }
   redo() { if (this.history.redo()) this.changed(); }
   /** Restore a saved board without making it undoable. */
@@ -160,6 +200,7 @@ export class InkCanvas {
   }
 
   private drawLive() {
+    if (this.brush === "laser") return;
     const item: Item = { kind: "stroke", brush: this.brush, color: this.color, size: this.size, points: this.current!.points };
     // The eraser removes finished ink, so it has to act on the base layer directly.
     if (this.brush === "eraser") this.paint(this.base, { ...item, points: item.points.slice(-4) });

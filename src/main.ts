@@ -1,5 +1,5 @@
 import { startCamera } from "./camera";
-import { InkCanvas, type Brush } from "./canvas";
+import { InkCanvas, type Tool } from "./canvas";
 import { Controls, ICON, type Control } from "./controls";
 import { PINCH_ENTER, pinchRatio, pointer, PoseTracker, WaveDetector, type Pose } from "./gestures";
 import { recognize } from "./ocr";
@@ -59,7 +59,7 @@ function toggleShapes() {
   setStatus(ink.snapShapes ? "Tidy shapes on" : "Tidy shapes off", "off", 1500);
 }
 
-const brush = (id: Brush, tip: string): Control =>
+const brush = (id: Tool, tip: string): Control =>
   ({ id, dock: "brushes", tip, face: ICON[id], press: () => { ink.brush = id; }, on: () => ink.brush === id });
 
 const controls = new Controls([
@@ -69,7 +69,7 @@ const controls = new Controls([
   })),
   { id: "undo", dock: "colors", gap: true, tip: "Undo", face: ICON.undo, press: () => ink.undo(), enabled: () => ink.canUndo, repeat: true },
   { id: "redo", dock: "colors", tip: "Redo", face: ICON.redo, press: () => ink.redo(), enabled: () => ink.canRedo, repeat: true },
-  brush("pen", "Pen"), brush("marker", "Marker"), brush("neon", "Neon"), brush("eraser", "Eraser"),
+  brush("pen", "Pen"), brush("marker", "Marker"), brush("neon", "Neon"), brush("eraser", "Eraser"), brush("laser", "Laser pointer"),
   ...SIZES.map((s, i): Control => ({
     id: "size" + i, dock: "brushes", gap: i === 0, tip: ["Fine", "Medium", "Bold"][i],
     face: `<span class="dot" style="width:${5 + i * 6}px;height:${5 + i * 6}px"></span>`,
@@ -98,7 +98,7 @@ addEventListener("keydown", (e) => {
   const keys: Record<string, () => void> = {
     z: () => (e.shiftKey ? ink.redo() : ink.undo()), c: clearBoard, o: readText, s: savePng, v: saveSvg,
     h: toggleShapes, b: nextBackdrop,
-    p: () => { ink.brush = "pen"; }, k: () => { ink.brush = "marker"; }, n: () => { ink.brush = "neon"; }, e: () => { ink.brush = "eraser"; },
+    p: () => { ink.brush = "pen"; }, k: () => { ink.brush = "marker"; }, n: () => { ink.brush = "neon"; }, e: () => { ink.brush = "eraser"; }, l: () => { ink.brush = "laser"; },
     "[": () => stepSize(-1), "]": () => stepSize(1),
     d: () => { showHand = !showHand; },
     m: () => { paused = !paused; setStatus(paused ? "Hand tracking paused" : "Hand tracking on", "off", 1500); },
