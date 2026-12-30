@@ -8,6 +8,9 @@
  * There is no licensed pinch photo, so `pinch` moves the detected thumb tip onto the
  * index tip; everything else is what the model saw.
  */
+import { getStrokePoints } from "perfect-freehand";
+import { STREAMLINE } from "../src/canvas";
+import { smoothCurve } from "../src/curve";
 import { HandLandmarker, type HandLandmarkerResult } from "@mediapipe/tasks-vision";
 
 export type Step = { x: number; y: number; pinch?: boolean; hidden?: boolean };
@@ -121,9 +124,14 @@ export async function writeCurve(cam: Camera & { speed?: number; seconds?: numbe
   await run(n, (i) => at(i / fps), { ...cam, seen: (_, st) => { if (st !== "Drawing") lost++; } });
   await run(10, () => ({ ...at((n - 1) / fps), pinch: false }));
   const made = saved().slice(before);
-  const lines = made.map((m) => m.points.map((p) => ({ x: -p.x * H, y: p.y * H })));
+  if (!made.length) return { ...cam, strokes: 0, lost };
+  // Score the line as rendered, and for comparison as straight segments between samples.
+  const centre = (pts: P[]) => getStrokePoints(pts.map((p) => [p.x * H, p.y * H]), { streamline: STREAMLINE, size: 6 }).map((q) => ({ x: -q.point[0], y: q.point[1] }));
+  const drawn = fit(made.map((m) => centre(smoothCurve(m.points, 0.012)))), straight = fit(made.map((m) => centre(m.points)));
+  return { ...cam, strokes: made.length, lost, drawn, straight };
+
+  function fit(lines: P[][]) {
   const truth = Array.from({ length: 600 }, (_, i) => at((i / 599) * ((n - 1) / fps)));
-  type P = { x: number; y: number };
   const seg = (p: P, a: P, b: P) => {
     const dx = b.x - a.x, dy = b.y - a.y, l = dx * dx + dy * dy;
     const t = l ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l)) : 0;
@@ -134,7 +142,6 @@ export async function writeCurve(cam: Camera & { speed?: number; seconds?: numbe
     for (const l of ls) for (let i = 1; i < l.length; i++) { const d = seg(p, l[i - 1], l[i]); if (Math.hypot(...d) < Math.hypot(...best)) best = d; }
     return best;
   };
-  if (!lines.length) return { ...cam, strokes: 0, lost };
   // The fingertip sits at a fixed offset from the photo's centre: find it by iterative fitting.
   const all = lines.flat(), avg = (a: number[]) => a.reduce((x, y) => x + y, 0) / a.length;
   let ox = avg(truth.map((p) => p.x)) - avg(all.map((p) => p.x)), oy = avg(truth.map((p) => p.y)) - avg(all.map((p) => p.y));
@@ -144,5 +151,7 @@ export async function writeCurve(cam: Camera & { speed?: number; seconds?: numbe
     ox -= avg(d.map((v) => v[0])); oy -= avg(d.map((v) => v[1]));
   }
   const miss = truth.map((p) => Math.hypot(...nearest(p, moved()))).sort((a, b) => a - b);
-  return { ...cam, strokes: made.length, lost, points: all.length, meanPx: +avg(miss).toFixed(2), p95Px: +miss[570].toFixed(2), maxPx: +miss[599].toFixed(2) };
+  return { meanPx: +avg(miss).toFixed(2), p95Px: +miss[570].toFixed(2), maxPx: +miss[599].toFixed(2) };
+  }
 }
+type P = { x: number; y: number };
