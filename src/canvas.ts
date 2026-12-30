@@ -1,7 +1,8 @@
 import { getStroke } from "perfect-freehand";
 import { smoothCurve } from "./curve";
+import { Rest } from "./dwell";
 import { History } from "./history";
-import { recognizeShape } from "./shapes";
+import { recognizeShape, type Shape } from "./shapes";
 import { boardToPx, type Pt, type Size } from "./view";
 
 export type Brush = "pen" | "marker" | "neon" | "eraser";
@@ -56,7 +57,7 @@ export class InkCanvas {
   onSnap: (name: string) => void = () => {};
 
   private history = new History<Item[]>([]);
-  private current: { points: Pt[]; times: number[] } | null = null;
+  private current: { points: Pt[]; times: number[]; rest: Rest; tidy: Shape | null } | null = null;
   private base: CanvasRenderingContext2D;
   private top: CanvasRenderingContext2D;
 
@@ -83,12 +84,31 @@ export class InkCanvas {
   }
 
   extend(p: Pt, now: number) {
-    this.current ??= { points: [], times: [] };
+    this.current ??= { points: [], times: [], rest: new Rest(), tidy: null };
+    if (this.current.tidy) return; // already snapped: wait for the pen to lift
     this.current.times.push(now);
     const prev = this.current.points[this.current.points.length - 1];
-    if (prev && Math.hypot(p.x - prev.x, p.y - prev.y) < MIN_STEP) return;
-    this.current.points.push(p);
-    this.drawLive();
+    if (!prev || Math.hypot(p.x - prev.x, p.y - prev.y) >= MIN_STEP) {
+      this.current.points.push(p);
+      this.drawLive();
+    }
+    this.hold(now, p);
+  }
+
+  /** Resting at the end of a stroke tidies it. A still mouse sends no events, so call this on a timer for one. */
+  hold(now: number, p = this.current?.points.at(-1)) {
+    const c = this.current;
+    if (!c || !p || c.tidy || this.brush === "eraser") return;
+    if (!c.rest.update(p, c.points.length, now)) return;
+    c.tidy = recognizeShape(c.points.slice(0, c.rest.from));
+    if (!c.tidy) return;
+    c.points.length = c.rest.from;
+    this.onSnap(c.tidy.name);
+    this.wipe(this.top);
+    this.paint(this.top, this.asShape(c.tidy, this.brush));
+  }
+  private asShape(s: Shape, brush: Brush): Item {
+    return { kind: "shape", brush, color: this.color, size: this.size, points: s.points, closed: s.closed };
   }
 
   /** Finish the stroke. A mouse click is always deliberate, so pass `keepBrief`. */
@@ -101,11 +121,17 @@ export class InkCanvas {
     if (brief && !keepBrief) { this.redraw(); return; }
 
     const { points } = c, { brush, color, size } = this;
+    const rough: Item = { kind: "stroke", brush, color, size, points };
+    if (c.tidy) {
+      // Two steps, so one undo gives the hand-drawn version back.
+      const before = this.items;
+      this.history.push([...before, rough]);
+      this.commit([...before, this.asShape(c.tidy, brush)]);
+      return;
+    }
     const shape = this.snapShapes && brush !== "eraser" ? recognizeShape(points) : null;
     if (shape) this.onSnap(shape.name);
-    this.add(shape
-      ? { kind: "shape", brush, color, size, points: shape.points, closed: shape.closed }
-      : { kind: "stroke", brush, color, size, points });
+    this.add(shape ? this.asShape(shape, brush) : rough);
   }
 
   add(item: Item) { this.commit([...this.items, item]); }

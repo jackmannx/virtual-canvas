@@ -1,5 +1,5 @@
-import { expect, it } from "vitest";
-import { Dwell } from "./dwell";
+import { describe, expect, it } from "vitest";
+import { Dwell, Rest } from "./dwell";
 
 it("picks after the dwell time on one target", () => {
   const d = new Dwell(600);
@@ -33,4 +33,20 @@ it("fires once per visit unless asked to repeat", () => {
   };
   expect(count(once, false)).toBe(1);
   expect(count(again, true)).toBe(3);
+});
+
+describe("Rest", () => {
+  it("fires after holding still through tremor, and says where the rest began", () => {
+    const r = new Rest(600, 0.014);
+    let t = 0, n = 0;
+    for (let i = 0; i < 10; i++) expect(r.update({ x: i * 0.03, y: 0 }, ++n, (t += 33))).toBe(false);
+    let fired = 0;
+    for (let i = 0; i < 20 && !fired; i++) if (r.update({ x: 0.27 + (i % 2 ? 0.006 : -0.006), y: 0.004 }, ++n, (t += 33))) fired = i;
+    expect(fired * 33).toBeGreaterThan(550);
+    expect(r.from).toBe(10);
+  });
+  it("never fires while moving slowly", () => {
+    const r = new Rest(600, 0.014);
+    for (let i = 0; i < 100; i++) expect(r.update({ x: i * 0.002, y: 0 }, i, i * 33)).toBe(false);
+  });
 });

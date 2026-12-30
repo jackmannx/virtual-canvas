@@ -22,3 +22,21 @@ export class Dwell {
     return { progress: 1, picked: true };
   }
 }
+
+/**
+ * Notices when a moving point comes to rest, ignoring the tremor of a held-up hand.
+ * `from` is how many samples came before the rest, so the wobble can be cut off.
+ */
+export class Rest {
+  private at: { x: number; y: number } | null = null;
+  private since = 0;
+  from = 0;
+  constructor(public ms = 600, public radius = 0.014) {}
+
+  update(p: { x: number; y: number }, samples: number, now: number): boolean {
+    if (!this.at || Math.hypot(p.x - this.at.x, p.y - this.at.y) > this.radius) {
+      this.at = p; this.since = now; this.from = samples;
+    }
+    return now - this.since >= this.ms;
+  }
+}

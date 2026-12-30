@@ -114,15 +114,15 @@ addEventListener("keydown", (e) => {
 });
 
 // ---- mouse, pen, touch ----
-let dragging = false;
+let dragging = false, still = 0;
 const drag = (e: PointerEvent) => {
   // Coalesced events keep every sample of a fast stroke, not just one per frame.
   const all = e.getCoalescedEvents?.() ?? [];
   for (const p of all.length ? all : [e]) ink.extend(pxToBoard({ x: p.clientX, y: p.clientY }, ink.stage), p.timeStamp);
 };
-inkEl.addEventListener("pointerdown", (e) => { if (e.button) return; dragging = true; inkEl.setPointerCapture(e.pointerId); hideGuide(); ink.end(); drag(e); });
+inkEl.addEventListener("pointerdown", (e) => { if (e.button) return; dragging = true; inkEl.setPointerCapture(e.pointerId); hideGuide(); ink.end(); drag(e); still = window.setInterval(() => ink.hold(performance.now()), 100); });
 inkEl.addEventListener("pointermove", (e) => { if (dragging) drag(e); });
-for (const t of ["pointerup", "pointercancel"] as const) inkEl.addEventListener(t, () => { if (dragging) { dragging = false; ink.end(true); } });
+for (const t of ["pointerup", "pointercancel"] as const) inkEl.addEventListener(t, () => { if (dragging) { dragging = false; clearInterval(still); ink.end(true); } });
 
 // ---- hand ----
 const poses = new PoseTracker(), wave = new WaveDetector(), smooth = new PointFilter();
