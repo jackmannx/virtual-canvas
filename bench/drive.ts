@@ -25,24 +25,38 @@ export async function photo(name: string) {
   await img.decode();
 }
 
-function paint(sigma: number) {
+/** What the simulated camera is like. `shutter` is the exposure as a share of the frame time. */
+export type Camera = { fps?: number; sigma?: number; shutter?: number; light?: number };
+
+function paint({ sigma = 8, shutter = 0, light = 1 }: Camera, from: Step = step) {
+  ctx.globalAlpha = 1;
   ctx.fillStyle = "#777"; ctx.fillRect(0, 0, W, H);
   if (step.hidden) return;
   const h = 300, w = (img.width * h) / img.height;
-  ctx.drawImage(img, W / 2 - w / 2 + step.x, H / 2 - h / 2 + step.y, w, h);
+  // Motion blur: average the hand's positions over the exposure, ending at its position now.
+  const n = shutter ? 12 : 1;
+  for (let k = 0; k < n; k++) {
+    const back = n > 1 ? shutter * (1 - k / (n - 1)) : 0;
+    ctx.globalAlpha = 1 / (k + 1);
+    ctx.drawImage(img, W / 2 - w / 2 + step.x + (from.x - step.x) * back, H / 2 - h / 2 + step.y + (from.y - step.y) * back, w, h);
+  }
+  ctx.globalAlpha = 1;
   const d = ctx.getImageData(0, 0, W, H);
   for (let i = 0; i < d.data.length; i += 4) {
     const n = (Math.random() + Math.random() + Math.random() - 1.5) * 2 * sigma;
-    d.data[i] += n; d.data[i + 1] += n; d.data[i + 2] += n;
+    for (let c = 0; c < 3; c++) d.data[i + c] = d.data[i + c] * light + n;
   }
   ctx.putImageData(d, 0, 0);
 }
+
+/** Let the page breathe. Not setTimeout: hidden tabs throttle that to once a second. */
+const breathe = () => new Promise<void>((r) => { const c = new MessageChannel(); c.port1.onmessage = () => { c.port1.close(); r(); }; c.port2.postMessage(0); });
 
 const status = () => document.getElementById("status-text")!.textContent!;
 
 export async function setup(name: string) {
   await photo(name);
-  paint(0);
+  paint({ sigma: 0 });
   const now = performance.now.bind(performance);
   const detect = HandLandmarker.prototype.detectForVideo as (v: TexImageSource, t: number) => HandLandmarkerResult;
   HandLandmarker.prototype.detectForVideo = function (_: TexImageSource, t: number) {
@@ -60,14 +74,15 @@ export async function setup(name: string) {
 }
 
 /** Step n frames; `seen` gets the status line after each. */
-export async function run(n: number, path: (i: number) => Step, o: { sigma?: number; seen?: (i: number, status: string) => void } = {}) {
+export async function run(n: number, path: (i: number) => Step, o: Camera & { seen?: (i: number, status: string) => void } = {}) {
   for (let i = 0; i < n; i++) {
+    const from = i ? step : path(0);
     step = path(i);
-    paint(o.sigma ?? 8);
-    clock += 1000 / 30;
+    paint(o, from);
+    clock += 1000 / (o.fps ?? 30);
     const f = frame!; frame = null; f();
     o.seen?.(i, status());
-    if (i % 15 === 14) await new Promise((r) => setTimeout(r));
+    if (i % 15 === 14) await breathe();
   }
   return status();
 }
@@ -89,4 +104,45 @@ export async function writeAndScore(n = 100, o: { sigma?: number; glitch?: numbe
   const mean = (a: number[]) => a.reduce((x, y) => x + y, 0) / a.length;
   const mx = mean(ex), my = mean(ey), err = ex.map((x, i) => Math.hypot(x - mx, ey[i] - my));
   return { strokes: made.length, points: pts.length, meanErrPx: +mean(err).toFixed(2), maxErrPx: +Math.max(...err).toFixed(2) };
+}
+
+/**
+ * Like writeAndScore, but for any camera: measures how far the drawn line strays from
+ * the true path and how much of the path it misses, instead of pairing frames.
+ * `speed` 1 is about 1.5 letters per second. Blur shows the hand slightly in the past,
+ * which is lag and not a wrong shape, so that offset along the path is not counted.
+ */
+export async function writeCurve(cam: Camera & { speed?: number; seconds?: number } = {}) {
+  const { fps = 30, speed = 1, seconds = 3.3 } = cam;
+  const at = (sec: number) => loops(sec * 30 * speed), s = at(0);
+  const before = saved().length, n = Math.round(seconds * fps);
+  let lost = 0;
+  await run(30, (i) => ({ x: (s.x * i) / 30, y: (s.y * i) / 30 }));
+  await run(n, (i) => at(i / fps), { ...cam, seen: (_, st) => { if (st !== "Drawing") lost++; } });
+  await run(10, () => ({ ...at((n - 1) / fps), pinch: false }));
+  const made = saved().slice(before);
+  const lines = made.map((m) => m.points.map((p) => ({ x: -p.x * H, y: p.y * H })));
+  const truth = Array.from({ length: 600 }, (_, i) => at((i / 599) * ((n - 1) / fps)));
+  type P = { x: number; y: number };
+  const seg = (p: P, a: P, b: P) => {
+    const dx = b.x - a.x, dy = b.y - a.y, l = dx * dx + dy * dy;
+    const t = l ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l)) : 0;
+    return [a.x + t * dx - p.x, a.y + t * dy - p.y];
+  };
+  const nearest = (p: P, ls: P[][]) => {
+    let best = [1e9, 1e9];
+    for (const l of ls) for (let i = 1; i < l.length; i++) { const d = seg(p, l[i - 1], l[i]); if (Math.hypot(...d) < Math.hypot(...best)) best = d; }
+    return best;
+  };
+  if (!lines.length) return { ...cam, strokes: 0, lost };
+  // The fingertip sits at a fixed offset from the photo's centre: find it by iterative fitting.
+  const all = lines.flat(), avg = (a: number[]) => a.reduce((x, y) => x + y, 0) / a.length;
+  let ox = avg(truth.map((p) => p.x)) - avg(all.map((p) => p.x)), oy = avg(truth.map((p) => p.y)) - avg(all.map((p) => p.y));
+  const moved = () => lines.map((l) => l.map((p) => ({ x: p.x + ox, y: p.y + oy })));
+  for (let k = 0; k < 15; k++) {
+    const d = truth.map((p) => nearest(p, moved()));
+    ox -= avg(d.map((v) => v[0])); oy -= avg(d.map((v) => v[1]));
+  }
+  const miss = truth.map((p) => Math.hypot(...nearest(p, moved()))).sort((a, b) => a - b);
+  return { ...cam, strokes: made.length, lost, points: all.length, meanPx: +avg(miss).toFixed(2), p95Px: +miss[570].toFixed(2), maxPx: +miss[599].toFixed(2) };
 }
